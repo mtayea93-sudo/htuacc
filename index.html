@@ -164,7 +164,7 @@ tbody tr:last-child td{border-bottom:none}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 'use strict';
-var V='hta-2026-12-09a';
+var V='hta-2026-12-09b';
 window.APP_VERSION=V;
 var LS={cases:'hta_cases',settings:'hta_settings',mt_cases:'hta_mt_cases',mt_settings:'hta_mt_settings',sess:'hta_sess',vid:'hta_vid'};
 var FB={ready:false,connected:false,authed:false};
@@ -187,6 +187,7 @@ function num(n){return (Math.round((Number(n)||0)*100)/100).toLocaleString('en-U
 function nafqaEnd(sd){if(!sd)return'';var d=new Date(sd+'T00:00:00');if(isNaN(d.getTime()))return'';d.setMonth(d.getMonth()+5);d.setDate(d.getDate()+15);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function normalizeCases(){cases.forEach(function(c){if(c.type==='nafqa')c.endDate=nafqaEnd(c.startDate);if(c.type==='iqtisadi'){c.amount=Number(c.amount)||0;c.receipt=c.receipt||''}})}
 function monthlyStats(m){var r={mag:0,filt:0,benef:0,names:[],seen:{}};cases.forEach(function(c){(c.spends||[]).forEach(function(sp){if((sp.date||'').slice(0,7)!==m)return;if(sp.kind==='maghsol')r.mag+=Number(sp.qty)||0;else if(sp.kind==='filter')r.filt+=Number(sp.qty)||0;var nm=c.name||'بدون اسم';if(!r.seen[nm]){r.seen[nm]=1;r.names.push(nm)}})});r.names.sort(function(a,b){return a.localeCompare(b,'ar')});r.benef=r.names.length;return r}
+function isBagSpend(sp){return sp&&(sp.kind==='bags'||sp.kind==='maghsol'||sp.kind==='filter')}
 function syncBadge(){return FB.authed?'<span class="syncdot"><span class="dot on"></span>متزامن</span>':(FB.ready?'<span class="syncdot"><span class="dot off"></span>بانتظار الدخول للسحابة</span>':'<span class="syncdot"><span class="dot no"></span>محلي — مفيش نت</span>')}
 
 /* ================= الحسابات ================= */
@@ -194,7 +195,7 @@ function caseStats(c){
   var s={used:0,remaining:0,total:0,unit:'',pctv:0};
   var sp=c.spends||[];
   if(c.type==='taamin'){
-    sp.forEach(function(x){if(x.kind==='bags')s.used+=Number(x.qty)||0});
+    sp.forEach(function(x){if(isBagSpend(x))s.used+=Number(x.qty)||0});
     s.total=Number(c.bags)||0;s.remaining=s.total-s.used;s.unit='كيس';s.pctv=s.total?Math.min(100,Math.round(s.used/s.total*100)):0;
   }else if(c.type==='nafqa'){
     sp.forEach(function(x){s.used+=Number(x.amount)||0});
@@ -403,8 +404,8 @@ function viewCase(){
   var spends=(c.spends||[]).slice().sort(function(a,b){return(b.date||'').localeCompare(a.date||'')}).map(function(sp){
     var ic,am;
     if(sp.kind==='bags'){ic='🧪';am='−'+num(sp.qty)+' كيس'}
-    else if(sp.kind==='maghsol'){ic='🩸';am='−'+num(sp.amount)+' ج.م'}
-    else if(sp.kind==='filter'){ic='🧫';am='−'+num(sp.amount)+' ج.م'}
+    else if(sp.kind==='maghsol'){ic='🩸';am=sp.amount?'−'+num(sp.amount)+' ج.م':'−'+num(sp.qty)+' كيس'}
+    else if(sp.kind==='filter'){ic='🧫';am=sp.amount?'−'+num(sp.amount)+' ج.م':'−'+num(sp.qty)+' كيس'}
     else{ic='📝';am=''}
     return '<div class="spend-row"><div class="ic" style="background:rgba(20,200,178,.1)">'+ic+'</div>'+
     '<div class="dt"><b>'+esc(sp.label||(sp.kind==='bags'?'صرف أكياس':sp.kind==='maghsol'?'كيس مغسول':sp.kind==='filter'?'كيس فلتر':'ملاحظة'))+'</b>'+
@@ -416,6 +417,7 @@ function viewCase(){
   if(c.type==='taamin'){
     form='<div class="row2"><div class="field"><label>التاريخ</label><input class="inp" type="date" id="sp-date" value="'+todayStr()+'"></div>'+
     '<div class="field"><label>عدد الأكياس المصروفة</label><input class="inp" type="number" min="1" id="sp-qty" placeholder="مثال: 2"></div></div>'+
+    '<div class="field"><label>نوع الكيس — بيتحسب في الإحصائية الشهرية</label><select class="inp" id="sp-kind"><option value="maghsol">مغسول</option><option value="filter">فلتر</option></select></div>'+
     '<div class="field"><label>ملاحظة (اختياري)</label><input class="inp" id="sp-note" placeholder="مثال: جلسة الغسيل"></div>'+
     '<button class="btn btn-p btn-block" onclick="addSpend()">➕ تسجيل الصرف وخصمه من الجواب</button>';
   }else if(c.type==='nafqa'){
@@ -464,9 +466,10 @@ function addSpend(){
   if(c.type==='taamin'){
     var q=Number($('#sp-qty').value)||0;
     if(q<1)return toast('اكتب عدد الأكياس','err');
+    var bt=$('#sp-kind').value==='filter'?'filter':'maghsol';
     var s=caseStats(c);
     if(q>s.remaining)return toast('مينفعش — المتبقي '+num(Math.max(0,s.remaining))+' كيس بس','err');
-    sp.kind='bags';sp.qty=q;sp.label='صرف '+num(q)+' كيس';
+    sp.kind=bt;sp.qty=q;sp.label=(bt==='filter'?'كيس فلتر':'كيس مغسول')+' × '+num(q);
   }else if(c.type==='nafqa'){
     var ex=nafqaEnd(c.startDate);
     if(ex&&d>ex)return toast('مينفعش — القرار خلص بتاريخ '+fmtDate(ex),'err');
