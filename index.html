@@ -86,6 +86,16 @@ tbody tr{transition:background .15s}
 tbody tr:hover{background:rgba(20,200,178,.05)}
 tbody tr:last-child td{border-bottom:none}
 .rowlink{cursor:pointer}
+@media(max-width:640px){
+  .tbl-wrap{overflow:visible;border:none}
+  table{min-width:0;font-size:.84rem}
+  thead{display:none}
+  tbody tr{display:block;background:var(--bg);border:1px solid var(--stroke);border-radius:14px;margin-bottom:10px;padding:7px 12px}
+  tbody tr:hover{background:var(--bg)}
+  tbody td{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 2px;border-bottom:1px dashed rgba(34,55,92,.65)}
+  tbody td:last-child{border-bottom:none}
+  tbody td::before{content:attr(data-label);font-size:.68rem;color:var(--mut);font-weight:800;flex-shrink:0}
+}
 .badge{display:inline-block;padding:4px 11px;border-radius:999px;font-size:.72rem;font-weight:800;white-space:nowrap}
 .b-nafqa{background:rgba(232,182,76,.15);color:var(--accent);border:1px solid rgba(232,182,76,.35)}
 .b-taamin{background:rgba(20,200,178,.13);color:var(--primary);border:1px solid rgba(20,200,178,.35)}
@@ -154,7 +164,7 @@ tbody tr:last-child td{border-bottom:none}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 'use strict';
-var V='hta-2026-12-07a';
+var V='hta-2026-12-09a';
 window.APP_VERSION=V;
 var LS={cases:'hta_cases',settings:'hta_settings',mt_cases:'hta_mt_cases',mt_settings:'hta_mt_settings',sess:'hta_sess',vid:'hta_vid'};
 var FB={ready:false,connected:false,authed:false};
@@ -174,6 +184,9 @@ function save(k,v){localStorage.setItem(k,JSON.stringify(v))}
 function todayStr(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function fmtDate(s){if(!s)return'—';try{var d=new Date(s+'T00:00:00');return d.toLocaleDateString('ar-EG',{day:'numeric',month:'short',year:'numeric'})}catch(e){return s}}
 function num(n){return (Math.round((Number(n)||0)*100)/100).toLocaleString('en-US')}
+function nafqaEnd(sd){if(!sd)return'';var d=new Date(sd+'T00:00:00');if(isNaN(d.getTime()))return'';d.setMonth(d.getMonth()+5);d.setDate(d.getDate()+15);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function normalizeCases(){cases.forEach(function(c){if(c.type==='nafqa')c.endDate=nafqaEnd(c.startDate);if(c.type==='iqtisadi'){c.amount=Number(c.amount)||0;c.receipt=c.receipt||''}})}
+function monthlyStats(m){var r={mag:0,filt:0,benef:0,names:[],seen:{}};cases.forEach(function(c){(c.spends||[]).forEach(function(sp){if((sp.date||'').slice(0,7)!==m)return;if(sp.kind==='maghsol')r.mag+=Number(sp.qty)||0;else if(sp.kind==='filter')r.filt+=Number(sp.qty)||0;var nm=c.name||'بدون اسم';if(!r.seen[nm]){r.seen[nm]=1;r.names.push(nm)}})});r.names.sort(function(a,b){return a.localeCompare(b,'ar')});r.benef=r.names.length;return r}
 function syncBadge(){return FB.authed?'<span class="syncdot"><span class="dot on"></span>متزامن</span>':(FB.ready?'<span class="syncdot"><span class="dot off"></span>بانتظار الدخول للسحابة</span>':'<span class="syncdot"><span class="dot no"></span>محلي — مفيش نت</span>')}
 
 /* ================= الحسابات ================= */
@@ -230,6 +243,7 @@ function startCloudSync(){
         localStorage.setItem(LS[k],JSON.stringify(v.d));
         localStorage.setItem(LS['mt_'+k],v.t);
         if(k==='cases')cases=load(LS.cases,[]);else settings=Object.assign({},DEFAULT_SETTINGS,v.d||{});
+        normalizeCases();
         var b=$('#syncb');if(b)b.innerHTML=syncBadge();
         applyTheme();
         if(isIn())render();
@@ -268,6 +282,7 @@ function applyTheme(){
 /* ================= الرندر ================= */
 function render(){
   applyTheme();
+  if(!CUR.month)CUR.month=todayStr().slice(0,7);
   var app=$('#app');
   if(!isIn()){app.innerHTML=viewLogin();return}
   if(CUR.view==='case')app.innerHTML=viewCase();
@@ -294,6 +309,10 @@ function viewHome(){
     return true;
   });
   var st={all:cases.length,nafqa:0,taamin:0,iqtisadi:0,takafol:0,bagsLeft:0,moneyLeft:0};
+  var rep=monthlyStats(CUR.month);
+  var mt=new Date(CUR.month+'-01T00:00:00');
+  var monthTitle=isNaN(mt.getTime())?CUR.month:mt.toLocaleDateString('ar-EG',{month:'long',year:'numeric'});
+  var repNames=rep.names.map(function(n){return esc(n)}).join('، ');
   cases.forEach(function(c){
     st[c.type]=(st[c.type]||0)+1;
     var s=caseStats(c);
@@ -307,11 +326,11 @@ function viewHome(){
     else if(c.type==='nafqa'){rem=num(Math.max(0,s.remaining))+' ج.م';remc=s.remaining<=0?'rem-bad':(s.remaining<=500?'rem-warn':'rem-ok')}
     else{rem=(s.count||0)+' عملية'}
     return '<tr class="rowlink" onclick="go(\'case\',\''+c.id+'\')">'+
-    '<td><b>'+esc(c.name)+'</b></td>'+
-    '<td><span class="badge '+ty.cls+'">'+ty.t+'</span></td>'+
-    '<td class="mut">'+metaLine(c)+'</td>'+
-    '<td class="num">'+usedLine(c,s)+'</td>'+
-    '<td class="'+remc+' num">'+rem+'</td></tr>';
+    '<td data-label="اسم الحالة"><b>'+esc(c.name)+'</b><div class="mut" style="font-size:.68rem;font-weight:700">مسجل: '+dstr(c.createdAt)+'</div></td>'+
+    '<td data-label="التصنيف"><span class="badge '+ty.cls+'">'+ty.t+'</span></td>'+
+    '<td data-label="بيانات القرار" class="mut">'+metaLine(c)+'</td>'+
+    '<td data-label="الصرف" class="num">'+usedLine(c,s)+'</td>'+
+    '<td data-label="المتبقي" class="'+remc+' num">'+rem+'</td></tr>';
   }).join('');
   return '<div class="topbar">'+
   (settings.logo?'<img src="'+settings.logo+'">':'<div style="width:42px;height:42px;border-radius:12px;background:var(--bg);display:flex;align-items:center;justify-content:center;font-size:1.3rem;border:1.5px solid var(--stroke)">💉</div>')+
@@ -324,6 +343,13 @@ function viewHome(){
   '<div class="stat" style="--glow:rgba(20,200,178,.16)"><div class="n">'+st.taamin+'</div><div class="l">تأمين</div></div>'+
   '<div class="stat" style="--glow:rgba(52,211,153,.16)"><div class="n num">'+num(st.moneyLeft)+'</div><div class="l">ج.م متبقية (نفقة)</div></div>'+
   '<div class="stat" style="--glow:rgba(96,165,250,.16)"><div class="n num">'+num(st.bagsLeft)+'</div><div class="l">كيس متبقي (تأمين)</div></div></div>'+
+  '<div class="card"><h3>📅 الإحصائية الشهرية</h3>'+
+  '<div class="row2"><div class="field"><label>الشهر</label><input class="inp" type="month" id="rep-month" value="'+CUR.month+'" onchange="CUR.month=this.value;render()"></div>'+
+  '<div class="field"><label>المستفيدون بدون تكرار — '+monthTitle+'</label><div class="inp num" style="display:flex;align-items:center;color:var(--green);font-size:1.2rem">'+rep.benef+' 👥</div></div></div>'+
+  '<div class="stats" style="grid-template-columns:1fr 1fr;margin-bottom:0">'+
+  '<div class="stat" style="--glow:rgba(20,200,178,.16)"><div class="n num">'+rep.mag+'</div><div class="l">كيس مغسول</div></div>'+
+  '<div class="stat" style="--glow:rgba(232,182,76,.16)"><div class="n num">'+rep.filt+'</div><div class="l">كيس مفلتر</div></div></div>'+
+  (rep.names.length?'<p class="hint" style="margin-top:10px"><b>المستفيدون:</b> '+repNames+'</p>':'<p class="hint" style="margin-top:10px">مفيش صرف أكياس في الشهر ده.</p>')+'</div>'+
   '<div class="toolbar">'+
   '<div class="chips">'+['all','nafqa','taamin','iqtisadi','takafol'].map(function(f){
     return '<button class="chip'+(CUR.filter===f?' on':'')+'" onclick="CUR.filter=\''+f+'\';render()">'+(f==='all'?'الكل':TYPES[f].t)+'</button>'}).join('')+'</div></div>'+
@@ -336,6 +362,7 @@ function viewHome(){
 function metaLine(c){
   if(c.type==='taamin')return 'جواب '+fmtDate(c.letterDate)+' • '+num(c.bags)+' كيس';
   if(c.type==='nafqa')return fmtDate(c.startDate)+' ← '+fmtDate(c.endDate);
+  if(c.type==='iqtisadi')return 'إيصال '+esc(c.receipt||'—')+' • '+num(c.amount||0)+' ج.م';
   return 'مسجل '+fmtDate(c.createdAt&&c.createdAt.slice?c.createdAt.slice(0,10):'');
 }
 function usedLine(c,s){
@@ -349,6 +376,7 @@ function usedLine(c,s){
 function metaLine(c){
   if(c.type==='taamin')return 'جواب '+fmtDate(c.letterDate)+' • '+num(c.bags)+' كيس';
   if(c.type==='nafqa')return fmtDate(c.startDate)+' ← '+fmtDate(c.endDate);
+  if(c.type==='iqtisadi')return 'إيصال '+esc(c.receipt||'—')+' • '+num(c.amount||0)+' ج.م';
   return 'مسجل '+dstr(c.createdAt);
 }
 function dstr(ts){if(!ts)return'—';var d=new Date(ts);return d.toLocaleDateString('ar-EG',{day:'numeric',month:'short',year:'numeric'})}
@@ -412,8 +440,9 @@ function viewCase(){
   (c.type==='taamin'
     ?'<div class="meta-item"><div class="k">تاريخ إصدار الجواب</div><div class="v">'+fmtDate(c.letterDate)+'</div></div><div class="meta-item"><div class="k">عدد الأكياس في الجواب</div><div class="v num">'+num(c.bags)+' كيس</div></div>'
     :c.type==='nafqa'
-    ?'<div class="meta-item"><div class="k">بداية القرار</div><div class="v">'+fmtDate(c.startDate)+'</div></div><div class="meta-item"><div class="k">نهاية القرار</div><div class="v">'+fmtDate(c.endDate)+'</div></div><div class="meta-item"><div class="k">المبلغ الكلي</div><div class="v num">'+num(c.total)+' ج.م</div></div><div class="meta-item"><div class="k">سعر الكيس</div><div class="v">مغسول '+num(settings.maghsolPrice)+' / فلتر '+num(settings.filterPrice)+'</div></div>'
-    :'<div class="meta-item"><div class="k">تاريخ التسجيل</div><div class="v">'+dstr(c.createdAt)+'</div></div>')+
+    ?'<div class="meta-item"><div class="k">بداية القرار</div><div class="v">'+fmtDate(c.startDate)+'</div></div><div class="meta-item"><div class="k">نهاية القرار — تلقائي 5 شهور ونص</div><div class="v">'+fmtDate(c.endDate)+'</div></div><div class="meta-item"><div class="k">المبلغ الكلي</div><div class="v num">'+num(c.total)+' ج.م</div></div><div class="meta-item"><div class="k">سعر الكيس</div><div class="v">مغسول '+num(settings.maghsolPrice)+' / فلتر '+num(settings.filterPrice)+'</div></div>'
+    :'<div class="meta-item"><div class="k">تاريخ التسجيل</div><div class="v">'+dstr(c.createdAt)+'</div></div>'+
+    (c.type==='iqtisadi'?'<div class="meta-item"><div class="k">المبلغ</div><div class="v num">'+num(c.amount||0)+' ج.م</div></div><div class="meta-item"><div class="k">رقم الإيصال</div><div class="v num">'+esc(c.receipt||'—')+'</div></div>':''))+
   '</div>'+hero+'</div>'+
   '<div class="card"><h3>💸 تسجيل صرف جديد</h3>'+form+'</div>'+
   '<div class="card"><h3>📜 سجل الصرف ('+((c.spends||[]).length)+')</h3>'+
@@ -439,6 +468,8 @@ function addSpend(){
     if(q>s.remaining)return toast('مينفعش — المتبقي '+num(Math.max(0,s.remaining))+' كيس بس','err');
     sp.kind='bags';sp.qty=q;sp.label='صرف '+num(q)+' كيس';
   }else if(c.type==='nafqa'){
+    var ex=nafqaEnd(c.startDate);
+    if(ex&&d>ex)return toast('مينفعش — القرار خلص بتاريخ '+fmtDate(ex),'err');
     var k=$('#sp-kind').value,q2=Number($('#sp-qty').value)||0;
     if(q2<1)return toast('اكتب الكمية','err');
     var p=k==='filter'?settings.filterPrice:settings.maghsolPrice;
@@ -478,17 +509,22 @@ function openCaseModal(){
   '<button class="btn btn-p btn-block" onclick="saveCase()">💾 حفظ الحالة</button>');
   ncTypeChange();
 }
+function ncCalcEnd(){var sd=$('#nc-sd')?$('#nc-sd').value:'';var e=$('#nc-ed');if(e)e.value=nafqaEnd(sd)}
 function ncTypeChange(){
   var t=$('#nc-type').value;var h='';
   if(t==='taamin'){
     h='<div class="row2"><div class="field"><label>تاريخ إصدار الجواب</label><input class="inp" type="date" id="nc-ld" value="'+todayStr()+'"></div>'+
     '<div class="field"><label>عدد الأكياس في الجواب</label><input class="inp" type="number" min="1" id="nc-bags" placeholder="مثال: 20"></div></div>';
   }else if(t==='nafqa'){
-    h='<div class="row2"><div class="field"><label>تاريخ بداية القرار</label><input class="inp" type="date" id="nc-sd" value="'+todayStr()+'"></div>'+
-    '<div class="field"><label>تاريخ نهاية القرار</label><input class="inp" type="date" id="nc-ed"></div></div>'+
+    h='<div class="row2"><div class="field"><label>تاريخ بداية القرار</label><input class="inp" type="date" id="nc-sd" value="'+todayStr()+'" oninput="ncCalcEnd()"></div>'+
+    '<div class="field"><label>نهاية القرار — تلقائي 5 شهور ونص</label><input class="inp" type="date" id="nc-ed" readonly style="opacity:.85"></div></div>'+
     '<div class="field"><label>المبلغ الكلي (ج.م)</label><input class="inp" type="number" id="nc-total" value="'+settings.nafqaTotal+'"></div>';
+  }else if(t==='iqtisadi'){
+    h='<div class="row2"><div class="field"><label>المبلغ (ج.م)</label><input class="inp" type="number" min="1" id="nc-amt" placeholder="مثال: 600"></div>'+
+    '<div class="field"><label>رقم الإيصال</label><input class="inp" id="nc-rc" placeholder="مثال: 1452"></div></div>';
   }
   $('#nc-extra').innerHTML=h;
+  if(t==='nafqa')ncCalcEnd();
 }
 function saveCase(){
   var name=($('#nc-name').value||'').trim();
@@ -499,8 +535,12 @@ function saveCase(){
     c.letterDate=$('#nc-ld').value||'';c.bags=Number($('#nc-bags').value)||0;
     if(c.bags<1)return toast('اكتب عدد الأكياس','err');
   }else if(t==='nafqa'){
-    c.startDate=$('#nc-sd').value||'';c.endDate=$('#nc-ed').value||'';c.total=Number($('#nc-total').value)||0;
+    c.startDate=$('#nc-sd').value||'';c.endDate=nafqaEnd(c.startDate);c.total=Number($('#nc-total').value)||0;
     if(c.total<1)return toast('اكتب المبلغ الكلي','err');
+  }else if(t==='iqtisadi'){
+    c.amount=Number($('#nc-amt').value)||0;c.receipt=($('#nc-rc').value||'').trim();
+    if(c.amount<1)return toast('اكتب مبلغ الحالة','err');
+    if(!c.receipt)return toast('اكتب رقم الإيصال','err');
   }
   cases.unshift(c);touch();closeModal();
   go('case',c.id);toast('اتحفظت الحالة ✅');
@@ -515,6 +555,7 @@ function editCaseModal(){
   '<button class="btn btn-p btn-block" onclick="saveEditCase()">💾 حفظ التعديلات</button>');
   window._ec=c;ecTypeChange();
 }
+function ecCalcEnd(){var sd=$('#ec-sd')?$('#ec-sd').value:'';var e=$('#ec-ed');if(e)e.value=nafqaEnd(sd)}
 function ecTypeChange(){
   var c=window._ec;var t=$('#ec-type').value;var h='';
   if(t==='taamin'){
@@ -522,19 +563,24 @@ function ecTypeChange(){
     '<div class="field"><label>عدد الأكياس</label><input class="inp" type="number" min="1" id="ec-bags" value="'+(c.bags||'')+'"></div></div>'+
     '<p class="hint">⚠️ تغيير عدد الأكياس بيأثر على المتبقي فورًا — سجل الصرف مبيمسش.</p>';
   }else if(t==='nafqa'){
-    h='<div class="row2"><div class="field"><label>بداية القرار</label><input class="inp" type="date" id="ec-sd" value="'+(c.startDate||'')+'"></div>'+
-    '<div class="field"><label>نهاية القرار</label><input class="inp" type="date" id="ec-ed" value="'+(c.endDate||'')+'"></div></div>'+
+    h='<div class="row2"><div class="field"><label>بداية القرار</label><input class="inp" type="date" id="ec-sd" value="'+(c.startDate||'')+'" oninput="ecCalcEnd()"></div>'+
+    '<div class="field"><label>نهاية القرار — تلقائي 5 شهور ونص</label><input class="inp" type="date" id="ec-ed" readonly style="opacity:.85" value="'+(c.endDate||'')+'"></div></div>'+
     '<div class="field"><label>المبلغ الكلي (ج.م)</label><input class="inp" type="number" id="ec-total" value="'+(c.total||settings.nafqaTotal)+'"></div>';
+  }else if(t==='iqtisadi'){
+    h='<div class="row2"><div class="field"><label>المبلغ (ج.م)</label><input class="inp" type="number" min="1" id="ec-amt" value="'+(c.amount||'')+'"></div>'+
+    '<div class="field"><label>رقم الإيصال</label><input class="inp" id="ec-rc" value="'+esc(c.receipt||'')+'" placeholder="مثال: 1452"></div></div>';
   }
   $('#ec-extra').innerHTML=h;
+  if(t==='nafqa')ecCalcEnd();
 }
 function saveEditCase(){
   var c=window._ec;if(!c)return;
   var name=($('#ec-name').value||'').trim();if(!name)return toast('اكتب الاسم','err');
   c.name=name;var oldType=c.type;var t=$('#ec-type').value;c.type=t;
-  if(t==='taamin'){c.letterDate=$('#ec-ld').value||'';c.bags=Number($('#ec-bags').value)||0;c.startDate='';c.endDate='';c.total=0}
-  else if(t==='nafqa'){c.startDate=$('#ec-sd').value||'';c.endDate=$('#ec-ed').value||'';c.total=Number($('#ec-total').value)||0;c.letterDate='';c.bags=0}
-  else{c.letterDate='';c.bags=0;c.startDate='';c.endDate='';c.total=0}
+  if(t==='taamin'){c.letterDate=$('#ec-ld').value||'';c.bags=Number($('#ec-bags').value)||0;c.startDate='';c.endDate='';c.total=0;c.amount=0;c.receipt=''}
+  else if(t==='nafqa'){c.startDate=$('#ec-sd').value||'';c.endDate=nafqaEnd(c.startDate);c.total=Number($('#ec-total').value)||0;c.letterDate='';c.bags=0;c.amount=0;c.receipt=''}
+  else if(t==='iqtisadi'){c.amount=Number($('#ec-amt').value)||0;c.receipt=($('#ec-rc').value||'').trim();c.letterDate='';c.bags=0;c.startDate='';c.endDate='';c.total=0;if(c.amount<1)return toast('اكتب مبلغ الحالة','err');if(!c.receipt)return toast('اكتب رقم الإيصال','err')}
+  else{c.letterDate='';c.bags=0;c.startDate='';c.endDate='';c.total=0;c.amount=0;c.receipt=''}
   if(oldType!==t)c.spends=[];
   c.updatedAt=Date.now();touch();closeModal();render();toast('اتحفظ التعديل ✅');
 }
@@ -623,7 +669,7 @@ function restoreFile(inp){
       if(!j||!Array.isArray(j.cases))throw 0;
       if(!confirm('⚠️ الاستعادة هتحل محل كل البيانات الحالية ('+cases.length+' حالة). متأكد؟'))return;
       cases=j.cases;settings=Object.assign({},DEFAULT_SETTINGS,j.settings||{});
-      touch();applyTheme();render();toast('اتستعادت البيانات ✅');
+      normalizeCases();touch();applyTheme();render();toast('اتستعادت البيانات ✅');
     }catch(e){toast('الملف مش صالح','err')}
   };
   r.readAsText(f);
@@ -633,6 +679,7 @@ function restoreFile(inp){
 /* ================= الإقلاع ================= */
 cases=load(LS.cases,[]);
 settings=Object.assign({},DEFAULT_SETTINGS,load(LS.settings,{}));
+normalizeCases();
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){})}
 (function checkVersion(){
   var tries=0;
