@@ -164,7 +164,7 @@ tbody tr:last-child td{border-bottom:none}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 'use strict';
-var V='hta-2026-12-09b';
+var V='hta-2026-12-10a';
 window.APP_VERSION=V;
 var LS={cases:'hta_cases',settings:'hta_settings',mt_cases:'hta_mt_cases',mt_settings:'hta_mt_settings',sess:'hta_sess',vid:'hta_vid'};
 var FB={ready:false,connected:false,authed:false};
@@ -350,6 +350,7 @@ function viewHome(){
   '<div class="stats" style="grid-template-columns:1fr 1fr;margin-bottom:0">'+
   '<div class="stat" style="--glow:rgba(20,200,178,.16)"><div class="n num">'+rep.mag+'</div><div class="l">كيس مغسول</div></div>'+
   '<div class="stat" style="--glow:rgba(232,182,76,.16)"><div class="n num">'+rep.filt+'</div><div class="l">كيس مفلتر</div></div></div>'+
+  '<button class="btn btn-g btn-block" onclick="printStats()" style="margin-top:10px">🖨️ طباعة الإحصائية الشهرية</button>'+
   (rep.names.length?'<p class="hint" style="margin-top:10px"><b>المستفيدون:</b> '+repNames+'</p>':'<p class="hint" style="margin-top:10px">مفيش صرف أكياس في الشهر ده.</p>')+'</div>'+
   '<div class="toolbar">'+
   '<div class="chips">'+['all','nafqa','taamin','iqtisadi','takafol'].map(function(f){
@@ -422,9 +423,10 @@ function viewCase(){
     '<button class="btn btn-p btn-block" onclick="addSpend()">➕ تسجيل الصرف وخصمه من الجواب</button>';
   }else if(c.type==='nafqa'){
     form='<div class="row2"><div class="field"><label>التاريخ</label><input class="inp" type="date" id="sp-date" value="'+todayStr()+'"></div>'+
-    '<div class="field"><label>نوع الكيس</label><select class="inp" id="sp-kind" onchange="updNafqaPreview()"><option value="maghsol">مغسول — '+num(settings.maghsolPrice)+' ج.م</option><option value="filter">فلتر — '+num(settings.filterPrice)+' ج.م</option></select></div></div>'+
+    '<div class="field"><label>نوع الكيس</label><select class="inp" id="sp-kind" onchange="updNafqaKind()"><option value="maghsol">مغسول — '+num(settings.maghsolPrice)+' ج.م</option><option value="filter">فلتر — '+num(settings.filterPrice)+' ج.م</option></select></div></div>'+
     '<div class="row2"><div class="field"><label>الكمية</label><input class="inp" type="number" min="1" id="sp-qty" value="1" oninput="updNafqaPreview()"></div>'+
-    '<div class="field"><label>الإجمالي (يتحسب لوحده)</label><input class="inp" id="sp-amt" readonly style="opacity:.85"></div></div>'+
+    '<div class="field"><label>سعر الكيس (ج.م) — تقدر تغيره</label><input class="inp" type="number" min="0" id="sp-price" value="'+settings.maghsolPrice+'" oninput="updNafqaPreview()"></div></div>'+
+    '<div class="field"><label>الإجمالي (يتحسب لوحده)</label><input class="inp" id="sp-amt" readonly style="opacity:.85"></div>'+
     '<div class="field"><label>ملاحظة (اختياري)</label><input class="inp" id="sp-note" placeholder="مثال: جلسة ١٢"></div>'+
     '<button class="btn btn-p btn-block" onclick="addSpend()">➕ تسجيل الصرف وخصمه من القرار</button>';
   }else{
@@ -434,6 +436,7 @@ function viewCase(){
   }
   return '<div class="topbar"><button class="icon-btn" onclick="go(\'home\')">➡</button>'+
   '<div class="t"><b>ملف الحالة</b><span>'+ty.t+'</span></div>'+
+  '<button class="icon-btn" onclick="printCase()" title="طباعة ملف الحالة">🖨️</button>'+
   '<button class="icon-btn" onclick="editCaseModal()" title="تعديل">✏️</button>'+
   '<button class="icon-btn" onclick="delCase()" title="حذف الحالة">🗑️</button></div>'+
   '<div class="case-hero"><span class="badge '+ty.cls+'">'+ty.t+'</span>'+
@@ -453,9 +456,15 @@ function viewCase(){
   '<button class="'+(CUR.view==='home'?'on':'')+'" onclick="go(\'home\')"><span class="ic">🏠</span>الرئيسية</button>'+
   '<button class="'+(CUR.view==='settings'?'on':'')+'" onclick="go(\'settings\')"><span class="ic">⚙️</span>الإعدادات</button></div>';
 }
+function updNafqaKind(){
+  var k=$('#sp-kind').value;
+  $('#sp-price').value=k==='filter'?settings.filterPrice:settings.maghsolPrice;
+  updNafqaPreview();
+}
 function updNafqaPreview(){
   var k=$('#sp-kind').value,q=Number($('#sp-qty').value)||0;
-  var p=k==='filter'?settings.filterPrice:settings.maghsolPrice;
+  var base=k==='filter'?settings.filterPrice:settings.maghsolPrice;
+  var p=Number($('#sp-price').value)||0;if(p<1)p=base;
   var el=$('#sp-amt');if(el)el.value=num(q*p)+' ج.م';
 }
 function addSpend(){
@@ -475,10 +484,10 @@ function addSpend(){
     if(ex&&d>ex)return toast('مينفعش — القرار خلص بتاريخ '+fmtDate(ex),'err');
     var k=$('#sp-kind').value,q2=Number($('#sp-qty').value)||0;
     if(q2<1)return toast('اكتب الكمية','err');
-    var p=k==='filter'?settings.filterPrice:settings.maghsolPrice;
+    var p=Number($('#sp-price').value)||0;if(p<1)p=k==='filter'?settings.filterPrice:settings.maghsolPrice;
     var amt=q2*p;var s2=caseStats(c);
     if(amt>s2.remaining)return toast('مينفعش — المتبقي '+num(Math.max(0,s2.remaining))+' ج.م بس','err');
-    sp.kind=k;sp.qty=q2;sp.amount=amt;sp.label=(k==='filter'?'كيس فلتر':'كيس مغسول')+' × '+num(q2);
+    sp.kind=k;sp.qty=q2;sp.amount=amt;sp.price=p;sp.label=(k==='filter'?'كيس فلتر':'كيس مغسول')+' × '+num(q2);
   }else{
     sp.kind='note';sp.label=note||'عملية متابعة';
   }
@@ -490,6 +499,93 @@ function delSpend(spid){
   if(!confirm('تحذف العملية دي من السجل؟'))return;
   c.spends=(c.spends||[]).filter(function(x){return x.id!==spid});
   c.updatedAt=Date.now();touch();render();toast('اتحذفت');
+}
+var PRINT_CSS='body{font-family:Cairo,Tahoma,Arial,sans-serif;direction:rtl;color:#111;padding:24px;background:#fff}'+
+'h1{font-size:18px;margin:0 0 2px}h2{font-size:14px;margin:18px 0 6px}'+
+'.sub{font-size:12px;color:#444;margin:0 0 10px}'+
+'.meta{font-size:12px;margin:3px 0}'+
+'.box{border:1px solid #333;padding:8px 12px;margin:8px 0;font-size:13px}'+
+'table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}'+
+'th,td{border:1px solid #333;padding:6px 8px;text-align:right;vertical-align:top}'+
+'th{background:#eee}'+
+'@media print{body{padding:0}.np{display:none}}';
+function printOpen(html){
+  var w=window.open('','_blank');
+  if(!w)return toast('اسمح بالنوافذ المنبثقة عشان تقدر تطبع','err');
+  w.document.write('<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>طباعة</title><style>'+PRINT_CSS+'</style></head><body>'+html+'<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>');
+  w.document.close();
+}
+function printCase(){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  var ty=TYPES[c.type]||TYPES.nafqa,s=caseStats(c);
+  var meta='';
+  if(c.type==='taamin')meta='تاريخ الجواب: <b>'+fmtDate(c.letterDate)+'</b> — عدد الأكياس: <b>'+num(c.bags)+'</b>';
+  else if(c.type==='nafqa')meta='بداية القرار: <b>'+fmtDate(c.startDate)+'</b> — تاريخ النهاية: <b>'+fmtDate(c.endDate)+'</b> — مبلغ القرار: <b>'+num(c.total)+' ج.م</b>';
+  else if(c.type==='iqtisadi')meta='المبلغ: <b>'+num(c.amount||0)+' ج.م</b> — رقم الإيصال: <b>'+esc(c.receipt||'—')+'</b>';
+  else meta='تاريخ التسجيل: <b>'+dstr(c.createdAt)+'</b>';
+  var summary='';
+  if(c.type==='taamin')summary='عدد مرات الصرف: <b>'+(c.spends||[]).length+'</b> — إجمالي المستنفد: <b>'+num(s.used)+' كيس</b> — المتبقي: <b>'+num(Math.max(0,s.remaining))+' كيس</b>';
+  else if(c.type==='nafqa')summary='عدد مرات الصرف: <b>'+(c.spends||[]).length+'</b> — إجمالي المنصرف: <b>'+num(s.used)+' ج.م</b> — المتبقي: <b>'+num(Math.max(0,s.remaining))+' ج.م</b>';
+  else summary='عدد العمليات المسجلة: <b>'+(c.spends||[]).length+'</b>';
+  var rows=(c.spends||[]).slice().sort(function(a,b){return(a.date||'').localeCompare(b.date||'')}).map(function(sp,i){
+    var det,val;
+    if(sp.kind==='maghsol'){det='كيس مغسول × '+num(sp.qty)+(sp.price?' ('+num(sp.price)+' ج.م للكيس)':'');val=sp.amount?num(sp.amount)+' ج.م':num(sp.qty)+' كيس'}
+    else if(sp.kind==='filter'){det='كيس فلتر × '+num(sp.qty)+(sp.price?' ('+num(sp.price)+' ج.م للكيس)':'');val=sp.amount?num(sp.amount)+' ج.م':num(sp.qty)+' كيس'}
+    else if(sp.kind==='bags'){det='أكياس × '+num(sp.qty);val=num(sp.qty)+' كيس'}
+    else{det=esc(sp.label||'ملاحظة');val='—'}
+    return '<tr><td>'+(i+1)+'</td><td>'+fmtDate(sp.date)+'</td><td>'+det+'</td><td>'+val+'</td><td>'+esc(sp.note||'')+'</td></tr>';
+  }).join('');
+  if(!rows)rows='<tr><td colspan="5" style="text-align:center">مفيش عمليات مسجلة لحد دلوقتي</td></tr>';
+  printOpen(
+    '<h1>ملف حالة — '+esc(settings.siteName||'حسابات مرضى الوحدة العلاجية')+'</h1>'+
+    '<p class="sub">تاريخ الطباعة: '+fmtDate(todayStr())+' — '+new Date().toLocaleTimeString('ar-EG')+'</p>'+
+    '<h2>بيانات الحالة</h2>'+
+    '<div class="box">'+
+    '<p class="meta">الاسم: <b>'+esc(c.name)+'</b></p>'+
+    '<p class="meta">التصنيف: <b>'+ty.t+'</b></p>'+
+    '<p class="meta">'+meta+'</p>'+
+    '<p class="meta">تاريخ التسجيل: '+dstr(c.createdAt)+'</p>'+
+    '<p class="meta">'+summary+'</p>'+
+    '</div>'+
+    '<h2>سجل الصرف والمتابعة</h2>'+
+    '<table><thead><tr><th>#</th><th>التاريخ</th><th>البيان</th><th>القيمة</th><th>ملاحظة</th></tr></thead><tbody>'+rows+'</tbody></table>'
+  );
+}
+function printStats(){
+  var m=CUR.month||todayStr().slice(0,7);
+  var rep=monthlyStats(m);
+  var mt=new Date(m+'-01T00:00:00');
+  var title=isNaN(mt.getTime())?m:mt.toLocaleDateString('ar-EG',{month:'long',year:'numeric'});
+  var per=[],bagsTot=0;
+  cases.forEach(function(c){
+    var r={name:c.name,type:(TYPES[c.type]||TYPES.nafqa).t,mag:0,fil:0,bags:0,dates:[]};
+    (c.spends||[]).forEach(function(sp){
+      if((sp.date||'').slice(0,7)!==m)return;
+      if(sp.kind==='maghsol'){r.mag+=Number(sp.qty)||0;r.dates.push(fmtDate(sp.date)+' — مغسول × '+num(sp.qty))}
+      else if(sp.kind==='filter'){r.fil+=Number(sp.qty)||0;r.dates.push(fmtDate(sp.date)+' — فلتر × '+num(sp.qty))}
+      else if(sp.kind==='bags'){r.bags+=Number(sp.qty)||0;r.dates.push(fmtDate(sp.date)+' — أكياس × '+num(sp.qty))}
+      else r.dates.push(fmtDate(sp.date)+' — '+(sp.label||'ملاحظة'));
+    });
+    bagsTot+=r.bags;
+    if(r.mag||r.fil||r.bags||r.dates.length)per.push(r);
+  });
+  var rows=per.map(function(r,i){
+    return '<tr><td>'+(i+1)+'</td><td>'+esc(r.name)+'</td><td>'+r.type+'</td><td>'+num(r.mag)+'</td><td>'+num(r.fil)+'</td><td>'+num(r.bags)+'</td><td style="font-size:11px">'+r.dates.map(esc).join('<br>')+'</td></tr>';
+  }).join('');
+  if(!rows)rows='<tr><td colspan="7" style="text-align:center">مفيش أي صرف في الشهر ده</td></tr>';
+  printOpen(
+    '<h1>الإحصائية الشهرية — '+esc(title)+'</h1>'+
+    '<p class="sub">'+esc(settings.siteName||'حسابات مرضى الوحدة العلاجية')+' — تاريخ الطباعة: '+fmtDate(todayStr())+'</p>'+
+    '<div class="box">'+
+    '<p class="meta">إجمالي أكياس مغسول: <b>'+rep.mag+'</b></p>'+
+    '<p class="meta">إجمالي أكياس فلتر: <b>'+rep.filt+'</b></p>'+
+    '<p class="meta">أكياس تأمين (عام): <b>'+bagsTot+'</b></p>'+
+    '<p class="meta">عدد المستفيدين (بدون تكرار): <b>'+rep.benef+'</b></p>'+
+    (rep.names.length?'<p class="meta">أسماء المستفيدين: '+rep.names.map(esc).join('، ')+'</p>':'')+
+    '</div>'+
+    '<h2>تفصيل كل حالة</h2>'+
+    '<table><thead><tr><th>#</th><th>الاسم</th><th>التصنيف</th><th>مغسول</th><th>فلتر</th><th>تأمين</th><th>التواريخ والكميات</th></tr></thead><tbody>'+rows+'</tbody></table>'
+  );
 }
 function delCase(){
   var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
