@@ -165,7 +165,7 @@ tbody tr:last-child td{border-bottom:none}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 'use strict';
-var V='hta-2026-12-10b';
+var V='hta-2026-12-10c';
 window.APP_VERSION=V;
 var LS={cases:'hta_cases',settings:'hta_settings',mt_cases:'hta_mt_cases',mt_settings:'hta_mt_settings',sess:'hta_sess',vid:'hta_vid'};
 var FB={ready:false,connected:false,authed:false};
@@ -200,11 +200,21 @@ function caseStats(c){
     s.total=Number(c.bags)||0;s.remaining=s.total-s.used;s.unit='كيس';s.pctv=s.total?Math.min(100,Math.round(s.used/s.total*100)):0;
   }else if(c.type==='nafqa'){
     sp.forEach(function(x){s.used+=Number(x.amount)||0});
+    s.used+=invoicesTotal(c);
     s.total=Number(c.total)||0;s.remaining=s.total-s.used;s.unit='ج.م';s.pctv=s.total?Math.min(100,Math.round(s.used/s.total*100)):0;
   }else{
     s.count=sp.length;
   }
   return s;
+}
+function invoicesTotal(c){var t=0;(c.invoices||[]).forEach(function(i){t+=Number(i.amount)||0});return t}
+function invoiceRemaining(c){
+  if(c.type==='nafqa')return Math.max(0,caseStats(c).remaining);
+  if(c.type==='iqtisadi'){
+    var paid=0;(c.payments||[]).forEach(function(p){paid+=Number(p.amount)||0});
+    return Math.max(0,(Number(c.amount)||0)-paid-invoicesTotal(c));
+  }
+  return null;
 }
 function remClass(r){return r<=0?'rem-bad':(r<= (arguments[1]||0) ?'rem-warn':'rem-ok')}
 
@@ -288,6 +298,7 @@ function render(){
   var app=$('#app');
   if(!isIn()){app.innerHTML=viewLogin();return}
   if(CUR.view==='case')app.innerHTML=viewCase();
+  else if(CUR.view==='inv')app.innerHTML=viewInvForms();
   else if(CUR.view==='settings')app.innerHTML=viewSettings();
   else app.innerHTML=viewHome();
   window.scrollTo(0,0);
@@ -400,6 +411,14 @@ function viewCase(){
     '<div class="cap">ج.م متبقية من '+num(s.total)+' — اتصرف '+num(s.used)+' ج.م</div>'+
     '<div class="pbar"><div style="width:'+s.pctv+'%"></div></div>'+
     '<div class="pbar-lbl"><span>اتصرف '+s.pctv+'%</span><span>الكل '+num(s.total)+' ج.م</span></div></div>';
+  }else if(c.type==='iqtisadi'){
+    var paid2=0;(c.payments||[]).forEach(function(p){paid2+=Number(p.amount)||0});
+    var amt2=Number(c.amount)||0,used2=paid2+invoicesTotal(c),rest2=Math.max(0,amt2-used2);
+    var pct2=amt2?Math.min(100,Math.round(used2/amt2*100)):0;
+    hero='<div class="remain-box"><div class="big num '+(rest2<=0?'rem-bad':'rem-ok')+'">'+num(rest2)+'</div>'+
+    '<div class="cap">ج.م متبقية من '+num(amt2)+' — اتخصم '+num(used2)+' ج.م (دفعات + فواتير)</div>'+
+    '<div class="pbar"><div style="width:'+pct2+'%"></div></div>'+
+    '<div class="pbar-lbl"><span>اتخصم '+pct2+'%</span><span>الكل '+num(amt2)+' ج.م</span></div></div>';
   }else{
     hero='<div class="remain-box"><div class="big num">'+((c.spends||[]).length)+'</div><div class="cap">عملية مسجلة في سجل الحالة</div></div>';
   }
@@ -450,11 +469,19 @@ function viewCase(){
     :'<div class="meta-item"><div class="k">تاريخ التسجيل</div><div class="v">'+dstr(c.createdAt)+'</div></div>'+
     (c.type==='iqtisadi'?'<div class="meta-item"><div class="k">المبلغ</div><div class="v num">'+num(c.amount||0)+' ج.م</div></div><div class="meta-item"><div class="k">رقم الإيصال</div><div class="v num">'+esc(c.receipt||'—')+'</div></div>':''))+
   '<div class="meta-item"><div class="k">الفئة</div><div class="v">'+(c.group==='child'?'👶 طفل':'🧑 كبير')+'</div></div></div>'+hero+'</div>'+
+  spendSuggestions(c)+
   '<div class="card"><h3>💸 تسجيل صرف جديد</h3>'+form+'</div>'+
   '<div class="card"><h3>📜 سجل الصرف ('+((c.spends||[]).length)+')</h3>'+
   (spends||'<div class="empty"><div class="eic">📭</div>لسه مفيش صرف مسجل</div>')+'</div>'+
+  '<div class="card"><h3>🧾 فاتورة الحالة ('+((c.invoices||[]).length)+')</h3>'+
+  '<button class="btn btn-a btn-block" onclick="openInvoiceModal()">🧾 تسجيل فاتورة جديدة</button>'+
+  invoicesListHtml(c)+
+  '<button class="btn btn-g btn-block" onclick="printCaseMonth()" style="margin-top:10px">📅 طباعة إحصائية الشهر للحالة</button></div>'+
   (c.type==='iqtisadi'?paymentsCardHtml(c):'')+
   docsCardHtml(c)+
+  '<div class="card"><h3>🖨️ نماذج الفواتير للطباعة</h3>'+
+  '<p class="hint" style="margin-bottom:10px">فواتير تحاليل / أدوية / مستلزمات — بتتعبّي وتتطبع ببيانات المريض.</p>'+
+  '<button class="btn btn-p btn-block" onclick="go(\'inv\')">📋 فتح صفحة الفواتير</button></div>'+
   '<div class="bottomnav">'+
   '<button class="'+(CUR.view==='home'?'on':'')+'" onclick="go(\'home\')"><span class="ic">🏠</span>الرئيسية</button>'+
   '<button class="'+(CUR.view==='settings'?'on':'')+'" onclick="go(\'settings\')"><span class="ic">⚙️</span>الإعدادات</button></div>';
@@ -552,6 +579,14 @@ function printCase(){
     '</div>'+
     '<h2>سجل الصرف والمتابعة</h2>'+
     '<table><thead><tr><th>#</th><th>التاريخ</th><th>البيان</th><th>القيمة</th><th>ملاحظة</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+    ((c.invoices||[]).length?(
+      '<h2>الفواتير المسجلة</h2>'+
+      '<table><thead><tr><th>#</th><th>التاريخ</th><th>البيان</th><th>الإجمالي</th></tr></thead><tbody>'+
+      c.invoices.slice().sort(function(a,b){return(a.date||'').localeCompare(b.date||'')}).map(function(v,i){
+        var det=c.type==='nafqa'?('كيس '+num(v.bags)+' • مستلزمات '+num(v.must)+' • أدوية '+num(v.med)+' • تحاليل '+num(v.lab)+(v.note?' • '+esc(v.note):'')):esc(v.note||'فاتورة');
+        return '<tr><td>'+(i+1)+'</td><td>'+fmtDate(v.date)+'</td><td>'+det+'</td><td>'+num(v.amount)+' ج.م</td></tr>';
+      }).join('')+'</tbody></table>'
+    ):'')+
     ((c.docs&&c.docs.length)||(c.papers>0)?(
       '<h2>مستندات الحالة</h2>'+
       '<p class="meta">عدد الورق في الملف: <b>'+num(c.papers||0)+' ورقة</b></p>'+
@@ -745,6 +780,200 @@ function printReceipt(pid){
     '<div style="text-align:center;width:40%"><div style="border-top:1px solid #333;padding-top:6px">توقيع المستلم</div></div>'+
     '<div style="text-align:center;width:40%"><div style="border-top:1px solid #333;padding-top:6px">توقيع أمين الصندوق</div></div>'+
     '</div>'
+  );
+}
+
+/* ================= فاتورة الحالة ================= */
+function invoicesListHtml(c){
+  var inv=(c.invoices||[]).slice().sort(function(a,b){return(b.date||'').localeCompare(a.date||'')});
+  if(!inv.length)return '<p class="hint" style="margin-top:10px">لسه مفيش فواتير مسجلة</p>';
+  return '<div style="margin-top:10px">'+inv.map(function(v){
+    var det=c.type==='nafqa'?('كيس '+num(v.bags||0)+' • مستلزمات '+num(v.must||0)+' • أدوية '+num(v.med||0)+' • تحاليل '+num(v.lab||0)):'';
+    return '<div class="spend-row"><div class="ic" style="background:rgba(232,182,76,.12)">🧾</div>'+
+    '<div class="dt"><b>'+num(v.amount)+' ج.م</b><span>'+fmtDate(v.date)+(det?' • '+det:'')+(v.note?' • '+esc(v.note):'')+'</span></div>'+
+    '<button class="icon-btn" style="width:32px;height:32px;font-size:.85rem" onclick="delInvoice(\''+v.id+'\')" title="حذف">🗑️</button></div>';
+  }).join('')+'</div>';
+}
+function openInvoiceModal(){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  var isN=(c.type==='nafqa');
+  var fields;
+  if(isN){
+    fields='<div class="row2"><div class="field"><label>كيس الدم (ج.م)</label><input class="inp" type="number" min="0" id="inv-bags" placeholder="0" oninput="updInvTotal()"></div>'+
+    '<div class="field"><label>المستلزمات (ج.م)</label><input class="inp" type="number" min="0" id="inv-must" placeholder="0" oninput="updInvTotal()"></div></div>'+
+    '<div class="row2"><div class="field"><label>الأدوية (ج.م)</label><input class="inp" type="number" min="0" id="inv-med" placeholder="0" oninput="updInvTotal()"></div>'+
+    '<div class="field"><label>التحاليل (ج.م)</label><input class="inp" type="number" min="0" id="inv-lab" placeholder="0" oninput="updInvTotal()"></div></div>';
+  }else{
+    fields='<div class="field"><label>البيان</label><input class="inp" id="inv-note" placeholder="مثال: مستلزمات الجلسة"></div>'+
+    '<div class="field"><label>المبلغ (ج.م)</label><input class="inp" type="number" min="0" id="inv-amt" placeholder="0" oninput="updInvTotal()"></div>';
+  }
+  openModal('<h3>🧾 فاتورة حالة — '+esc(c.name)+'</h3>'+
+  '<div class="field"><label>التاريخ</label><input class="inp" type="date" id="inv-date" value="'+todayStr()+'"></div>'+
+  fields+
+  (isN?'<div class="field"><label>ملاحظة (اختياري)</label><input class="inp" id="inv-note" placeholder="اختياري"></div>':'')+
+  '<div class="field"><label>الإجمالي (يتحسب لوحده)</label><input class="inp" id="inv-total" readonly style="opacity:.85"></div>'+
+  '<button class="btn btn-a btn-block" onclick="saveInvoice()">💾 حفظ الفاتورة وخصمها من الحالة</button>');
+  window._invCase=c.id;
+}
+function updInvTotal(){
+  var t=0;
+  ['inv-bags','inv-must','inv-med','inv-lab','inv-amt'].forEach(function(id){var e=document.getElementById(id);if(e)t+=Number(e.value)||0});
+  var e2=$('#inv-total');if(e2)e2.value=num(t)+' ج.م';
+}
+function saveInvoice(){
+  var c=cases.find(function(x){return x.id===window._invCase||x.id===CUR.caseId});if(!c)return;
+  var d=($('#inv-date')?$('#inv-date').value:'')||todayStr();
+  var v={bags:0,must:0,med:0,lab:0,amount:0};
+  if(c.type==='nafqa'){
+    v.bags=Number($('#inv-bags').value)||0;v.must=Number($('#inv-must').value)||0;
+    v.med=Number($('#inv-med').value)||0;v.lab=Number($('#inv-lab').value)||0;
+    v.amount=v.bags+v.must+v.med+v.lab;
+  }else{
+    v.amount=Number($('#inv-amt').value)||0;
+  }
+  var note=($('#inv-note')?($('#inv-note').value||'').trim():'');
+  if(v.amount<1)return toast('اكتب مبلغ الفاتورة','err');
+  var rem=invoiceRemaining(c);
+  if(rem!=null&&v.amount>rem)return toast('مينفعش — المتبقي '+num(rem)+' ج.م بس','err');
+  c.invoices=c.invoices||[];
+  c.invoices.push({id:uid(),date:d,bags:v.bags,must:v.must,med:v.med,lab:v.lab,amount:v.amount,note:note,at:Date.now()});
+  c.updatedAt=Date.now();touch();closeModal();render();
+  toast(rem==null?'اتحفظت الفاتورة (تسجيل فقط — التأمين والتكافل بيخصموا أكياس مش فلوس) ✅':'اتحفظت الفاتورة واتخصمت من الحالة ✅');
+}
+function delInvoice(iid){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  if(!confirm('تمسح الفاتورة دي وترجع فلوسها للحالة؟'))return;
+  c.invoices=(c.invoices||[]).filter(function(x){return x.id!==iid});
+  c.updatedAt=Date.now();touch();render();toast('اتمسحت ✅');
+}
+
+/* ================= توقع الصرف بالفلوس الباقية ================= */
+function spendSuggestions(c){
+  if(c.type!=='nafqa')return '';
+  var R=caseStats(c).remaining;
+  if(R<=0)return '<div class="card" style="border-color:rgba(255,123,123,.4)"><h3>🔮 توقع الصرف</h3><p class="hint">الفلوس خلصت — لو الحالة هتكمل محتاج قرار جديد.</p></div>';
+  var M=Number(settings.maghsolPrice)||570,F=Number(settings.filterPrice)||1150;
+  var out=[],seen={};
+  function add(s){if(s&&!seen[s]){seen[s]=1;out.push(s)}}
+  var m=Math.floor(R/M);if(m>0)add(m+' كيس مغسول');
+  var f=Math.floor(R/F);if(f>0)add(f+' كيس فلتر');
+  var mixF=Math.min(f,Math.max(1,Math.floor(R/(2*F))));
+  var mixM=Math.floor((R-mixF*F)/M);
+  if(mixF>0&&mixM>0)add(mixF+' كيس فلتر + '+mixM+' كيس مغسول');
+  if(f>=2){var mixM2=Math.floor((R-2*F)/M);if(mixM2>0)add('2 كيس فلتر + '+mixM2+' كيس مغسول')}
+  if(!out.length)add('أقل من سعر كيس واحد');
+  return '<div class="card" style="border-color:rgba(232,182,76,.45)"><h3>🔮 توقع الصرف بالفلوس الباقية ('+num(R)+' ج.م)</h3>'+
+  '<p class="hint" style="margin-bottom:8px">اقتراحات على حسب سعر المغسول '+num(M)+' ج.م والفلتر '+num(F)+' ج.م — اختار اللي يناسب الحالة:</p>'+
+  out.map(function(s){return '<div class="spend-row"><div class="ic" style="background:rgba(232,182,76,.14)">💡</div><div class="dt"><b>'+s+'</b></div></div>'}).join('')+'</div>';
+}
+
+/* ================= إحصائية الشهر للحالة ================= */
+function printCaseMonth(){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  var m=CUR.month||todayStr().slice(0,7);
+  var mt=new Date(m+'-01T00:00:00');
+  var title=isNaN(mt.getTime())?m:mt.toLocaleDateString('ar-EG',{month:'long',year:'numeric'});
+  var mag=0,fil=0,cost=0;
+  var rows=(c.spends||[]).filter(function(sp){return(sp.date||'').slice(0,7)===m}).sort(function(a,b){return(a.date||'').localeCompare(b.date||'')}).map(function(sp,i){
+    if(sp.kind==='maghsol')mag+=Number(sp.qty)||0;else if(sp.kind==='filter')fil+=Number(sp.qty)||0;
+    var val=sp.amount?num(sp.amount)+' ج.م':sp.qty?num(sp.qty)+' كيس':'—';
+    if(sp.amount)cost+=Number(sp.amount)||0;
+    return '<tr><td>'+(i+1)+'</td><td>'+fmtDate(sp.date)+'</td><td>'+esc(sp.label||'')+'</td><td>'+val+'</td></tr>';
+  }).join('');
+  var invs=(c.invoices||[]).filter(function(v){return(v.date||'').slice(0,7)===m});
+  var invRows=invs.map(function(v,i){
+    cost+=Number(v.amount)||0;
+    var det=c.type==='nafqa'?('كيس '+num(v.bags)+' • مستلزمات '+num(v.must)+' • أدوية '+num(v.med)+' • تحاليل '+num(v.lab)+(v.note?' • '+esc(v.note):'')):(v.note||'فاتورة');
+    return '<tr><td>'+((rows?rows.split('<tr>').length-1:0)+i+1)+'</td><td>'+fmtDate(v.date)+'</td><td>🧾 '+det+'</td><td>'+num(v.amount)+' ج.م</td></tr>';
+  }).join('');
+  var all=rows+invRows;
+  if(!all)all='<tr><td colspan="4" style="text-align:center">مفيش صرف ولا فواتير في الشهر ده</td></tr>';
+  var s=caseStats(c);
+  printOpen(
+    '<h1>إحصائية شهرية للحالة — '+esc(title)+'</h1>'+
+    '<p class="sub">'+esc(settings.siteName||'حسابات مرضى الوحدة العلاجية')+' — تاريخ الطباعة: '+fmtDate(todayStr())+'</p>'+
+    '<h2>بيانات الحالة</h2><div class="box">'+
+    '<p class="meta">الاسم: <b>'+esc(c.name)+'</b> — التصنيف: <b>'+(TYPES[c.type]||TYPES.nafqa).t+'</b></p>'+
+    (c.type==='nafqa'?'<p class="meta">مبلغ القرار: <b>'+num(c.total)+' ج.م</b> — بداية: '+fmtDate(c.startDate)+' — نهاية: '+fmtDate(c.endDate)+'</p>':'')+
+    (c.type==='taamin'?'<p class="meta">الجواب: '+fmtDate(c.letterDate)+' — '+num(c.bags)+' كيس</p>':'')+
+    '</div>'+
+    '<h2>صرف و فواتير الشهر</h2>'+
+    '<table><thead><tr><th>#</th><th>تاريخ الصرف</th><th>البيان</th><th>التكلفة</th></tr></thead><tbody>'+all+'</tbody></table>'+
+    '<div class="box"><p class="meta">عدد أكياس مغسول في الشهر: <b>'+mag+'</b> — فلتر: <b>'+fil+'</b></p>'+
+    '<p class="meta">تكلفة الشهر: <b>'+num(cost)+' ج.م</b></p>'+
+    (c.type==='nafqa'?'<p class="meta">إجمالي المنفق من القرار: <b>'+num(s.used)+' ج.م</b> — المتبقي: <b>'+num(Math.max(0,s.remaining))+' ج.م</b></p>':'')+
+    (c.type==='taamin'?'<p class="meta">إجمالي المستنفد: <b>'+num(s.used)+' كيس</b> — المتبقي: <b>'+num(Math.max(0,s.remaining))+' كيس</b></p>':'')+
+    '</div>'
+  );
+}
+
+/* ================= نماذج الفواتير القابلة للطباعة ================= */
+var INV_FORMS={
+  lab:{t:'التحاليل',rows:12,decl:'أنا الممرضة: بأن المريض: ................................ كشف التحاليل الوارد بهذا الإقرار دنا.',signs:['الممرضة','مدير مالي إداري','مدير المستشفى']},
+  med:{t:'الأدوية',rows:12,decl:'أنا الممرضة: بأن المريض: ................................ كشف الأدوية الوارد بها هذا الإقرار دنا.',signs:['الممرضة','مدير مالي إداري','مدير المستشفى']},
+  must:{t:'المستلزمات',rows:15,decl:'أنا الممرضة: بأن المريض: ................................ استخدم المستلزمات الواردة بكشف الحساب لأنه وان اسعار المستلزمات بالمسجلة لي كشف الحساب طبقا للقائمة الأسعار المسلمة إلينا من مسئول المستلزمات بالمستشفى.',signs:['ممرضة القسم','مدير مالي إداري','مدير المستشفى'],date:true}
+};
+function viewInvForms(){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return viewHome();
+  var ty=(TYPES[c.type]||TYPES.nafqa).t;
+  function formCard(code){
+    var f=INV_FORMS[code];var trs='';
+    for(var i=1;i<=f.rows;i++){
+      trs+='<tr><td class="num" style="width:30px">'+i+'</td>'+
+      '<td><input class="inp" id="inv-'+code+'-n'+i+'" placeholder="اسم الصنف"></td>'+
+      '<td style="width:60px"><input class="inp" id="inv-'+code+'-u'+i+'" placeholder="وحدة"></td>'+
+      '<td style="width:60px"><input class="inp num" id="inv-'+code+'-q'+i+'" placeholder="عدد" oninput="invRow(\''+code+'\','+i+')"></td>'+
+      '<td style="width:80px"><input class="inp num" id="inv-'+code+'-p'+i+'" placeholder="سعر" oninput="invRow(\''+code+'\','+i+')"></td>'+
+      '<td class="num" style="width:80px" id="inv-'+code+'-t'+i+'"></td></tr>';
+    }
+    return '<div class="card"><h3>🧾 فاتورة '+f.t+' لمريض</h3>'+
+    '<div class="row2"><div class="field"><label>رقم القومي</label><input class="inp" id="inv-'+code+'-nid" placeholder="..."></div>'+
+    '<div class="field"><label>القسم</label><input class="inp" id="inv-'+code+'-dept" placeholder="الوحدة العلاجية"></div></div>'+
+    '<div class="field"><label>الإجراء الطبي</label><input class="inp" id="inv-'+code+'-proc" value="غسيل كلوي"></div>'+
+    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>م</th><th>اسم الصنف</th><th>الوحدة</th><th>العدد</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>'+trs+'</tbody></table></div>'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b>الإجمالي: <span class="num" id="inv-'+code+'-grand" style="color:var(--accent)">0 ج.م</span></b>'+
+    '<button class="btn btn-p btn-sm" onclick="printInvForm(\''+code+'\')">🖨️ طباعة الفاتورة</button></div></div>';
+  }
+  return '<div class="topbar"><button class="icon-btn" onclick="go(\'case\')">➡</button>'+
+  '<div class="t"><b>📋 الفواتير</b><span>'+esc(c.name)+' — '+ty+'</span></div></div>'+
+  '<p class="hint" style="padding:0 16px 10px">عبّي خانات أي فاتورة واضغط طباعتها — اسم المريض والتصنيف بيتطبعوا تلقائي. مفيش حاجة بتتحفظ هنا، دي نماذج للتعبئة والطباعة بس.</p>'+
+  formCard('lab')+formCard('med')+formCard('must')+
+  '<div class="bottomnav">'+
+  '<button onclick="go(\'home\')"><span class="ic">🏠</span>الرئيسية</button>'+
+  '<button onclick="go(\'settings\')"><span class="ic">⚙️</span>الإعدادات</button></div>';
+}
+function invRow(code,i){
+  var q=Number($('#inv-'+code+'-q'+i).value)||0,p=Number($('#inv-'+code+'-p'+i).value)||0;
+  var t=$('#inv-'+code+'-t'+i);if(t)t.textContent=q&&p?num(q*p):'';
+  var f=INV_FORMS[code],tot=0;
+  for(var j=1;j<=f.rows;j++){var q2=Number($('#inv-'+code+'-q'+j).value)||0,p2=Number($('#inv-'+code+'-p'+j).value)||0;if(q2&&p2)tot+=q2*p2}
+  var g=$('#inv-'+code+'-grand');if(g)g.textContent=num(tot)+' ج.م';
+}
+function printInvForm(code){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  var f=INV_FORMS[code];
+  function v(id){var e=document.getElementById(id);return e?(e.value||'').trim():''}
+  var rows='',tot=0;
+  for(var i=1;i<=f.rows;i++){
+    var n=v('inv-'+code+'-n'+i),u=v('inv-'+code+'-u'+i),q=Number(v('inv-'+code+'-q'+i))||0,p=Number(v('inv-'+code+'-p'+i))||0;
+    if(!n&&!q&&!p)continue;
+    var t=q&&p?q*p:0;tot+=t;
+    rows+='<tr><td>'+i+'</td><td>'+esc(n)+'</td><td>'+esc(u)+'</td><td>'+(q||'')+'</td><td>'+(p?num(p):'')+'</td><td>'+(t?num(t):'')+'</td></tr>';
+  }
+  if(!rows)rows='<tr><td colspan="6" style="text-align:center">الفاتورة فاضية — املأ الأصناف الأول</td></tr>';
+  var signHtml=f.signs.map(function(s){return '<div style="text-align:center;flex:1"><div style="border-top:1px solid #333;padding-top:6px;margin-top:50px">'+s+'</div></div>'}).join('');
+  printOpen(
+    '<h1 style="text-align:center">فاتورة '+f.t+' لمريض</h1>'+
+    '<p class="sub" style="text-align:center">الوعاء المالي (  )</p>'+
+    '<div class="box">'+
+    '<p class="meta">المريض: <b>'+esc(c.name)+'</b> — التصنيف: <b>'+(TYPES[c.type]||TYPES.nafqa).t+'</b></p>'+
+    '<p class="meta">رقم القومي: <b>'+esc(v('inv-'+code+'-nid')||'—')+'</b> — اسم القسم: <b>'+esc(v('inv-'+code+'-dept')||'—')+'</b></p>'+
+    '<p class="meta">الإجراء الطبي: <b>'+esc(v('inv-'+code+'-proc')||'—')+'</b></p></div>'+
+    '<table><thead><tr><th>م</th><th>اسم الصنف</th><th>الوحدة</th><th>العدد</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+    '<div class="box" style="display:flex;justify-content:space-between"><b>الإجمالي</b><b>'+num(tot)+' ج.م</b></div>'+
+    '<p class="meta" style="margin-top:14px;line-height:2">'+esc(f.decl)+'</p>'+
+    (f.date?'<p class="meta">تاريخ: &nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</p>':'')+
+    '<div style="display:flex;gap:30px;margin-top:10px">'+signHtml+'</div>'
   );
 }
 function delCase(){
