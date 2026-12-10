@@ -165,7 +165,7 @@ tbody tr:last-child td{border-bottom:none}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 'use strict';
-var V='hta-2026-12-10c';
+var V='hta-2026-12-10d';
 window.APP_VERSION=V;
 var LS={cases:'hta_cases',settings:'hta_settings',mt_cases:'hta_mt_cases',mt_settings:'hta_mt_settings',sess:'hta_sess',vid:'hta_vid'};
 var FB={ready:false,connected:false,authed:false};
@@ -364,6 +364,9 @@ function viewHome(){
   '<div class="stat" style="--glow:rgba(232,182,76,.16)"><div class="n num">'+rep.filt+'</div><div class="l">كيس مفلتر</div></div></div>'+
   '<button class="btn btn-g btn-block" onclick="printStats()" style="margin-top:10px">🖨️ طباعة الإحصائية الشهرية</button>'+
   (rep.names.length?'<p class="hint" style="margin-top:10px"><b>المستفيدون:</b> '+repNames+'</p>':'<p class="hint" style="margin-top:10px">مفيش صرف أكياس في الشهر ده.</p>')+'</div>'+
+  '<div class="card"><h3>🧾 الفواتير</h3>'+
+  '<p class="hint" style="margin-bottom:10px">4 نماذج جاهزة للنفقة والتكافل (حشايا / تحاليل / أدوية / مستلزمات) — خانات مفتوحة تملاها زي ما تحب، وتطبع كل ورقة لوحدها أو الكل مجمع.</p>'+
+  '<button class="btn btn-a btn-block" onclick="go(\'inv\')">📋 فتح صفحة الفواتير</button></div>'+
   '<div class="toolbar">'+
   '<div class="chips">'+['all','nafqa','taamin','iqtisadi','takafol'].map(function(f){
     return '<button class="chip'+(CUR.filter===f?' on':'')+'" onclick="CUR.filter=\''+f+'\';render()">'+(f==='all'?'الكل':TYPES[f].t)+'</button>'}).join('')+'</div></div>'+
@@ -479,9 +482,6 @@ function viewCase(){
   '<button class="btn btn-g btn-block" onclick="printCaseMonth()" style="margin-top:10px">📅 طباعة إحصائية الشهر للحالة</button></div>'+
   (c.type==='iqtisadi'?paymentsCardHtml(c):'')+
   docsCardHtml(c)+
-  '<div class="card"><h3>🖨️ نماذج الفواتير للطباعة</h3>'+
-  '<p class="hint" style="margin-bottom:10px">فواتير تحاليل / أدوية / مستلزمات — بتتعبّي وتتطبع ببيانات المريض.</p>'+
-  '<button class="btn btn-p btn-block" onclick="go(\'inv\')">📋 فتح صفحة الفواتير</button></div>'+
   '<div class="bottomnav">'+
   '<button class="'+(CUR.view==='home'?'on':'')+'" onclick="go(\'home\')"><span class="ic">🏠</span>الرئيسية</button>'+
   '<button class="'+(CUR.view==='settings'?'on':'')+'" onclick="go(\'settings\')"><span class="ic">⚙️</span>الإعدادات</button></div>';
@@ -538,7 +538,8 @@ var PRINT_CSS='body{font-family:Cairo,Tahoma,Arial,sans-serif;direction:rtl;colo
 'table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}'+
 'th,td{border:1px solid #333;padding:6px 8px;text-align:right;vertical-align:top}'+
 'th{background:#eee}'+
-'@media print{body{padding:0}.np{display:none}}';
+'@media print{body{padding:0}.np{display:none}}'+
+'.sheet{page-break-after:always}.sheet:last-child{page-break-after:auto}';
 function printOpen(html){
   var w=window.open('','_blank');
   if(!w)return toast('اسمح بالنوافذ المنبثقة عشان تقدر تطبع','err');
@@ -907,37 +908,62 @@ function printCaseMonth(){
   );
 }
 
-/* ================= نماذج الفواتير القابلة للطباعة ================= */
+/* ================= صفحة الفواتير — 4 نماذج مستقلة للطباعة ================= */
+var INV_ORDER=['hashw','lab','med','must'];
 var INV_FORMS={
-  lab:{t:'التحاليل',rows:12,decl:'أنا الممرضة: بأن المريض: ................................ كشف التحاليل الوارد بهذا الإقرار دنا.',signs:['الممرضة','مدير مالي إداري','مدير المستشفى']},
-  med:{t:'الأدوية',rows:12,decl:'أنا الممرضة: بأن المريض: ................................ كشف الأدوية الوارد بها هذا الإقرار دنا.',signs:['الممرضة','مدير مالي إداري','مدير المستشفى']},
-  must:{t:'المستلزمات',rows:15,decl:'أنا الممرضة: بأن المريض: ................................ استخدم المستلزمات الواردة بكشف الحساب لأنه وان اسعار المستلزمات بالمسجلة لي كشف الحساب طبقا للقائمة الأسعار المسلمة إلينا من مسئول المستلزمات بالمستشفى.',signs:['ممرضة القسم','مدير مالي إداري','مدير المستشفى'],date:true}
+  hashw:{t:'فاتورة حشايا مريض داخلي',kind:'services',rows:4,dept:'الوحدة العلاجية لأمراض الدم',services:['كيماوى الدم','المستلزمات','الأدوية','التحليل'],signs:['محرر شئون القسم','مدير مالي وإداري','يعتمد'],decl:''},
+  lab:{t:'فاتورة تحاليل لمريض',kind:'items',rows:22,decl:'ثا المعرفة: .............. يقسم: .............. بأن المريض: ................................................................ مادى العلاج الموضح بمافيه والمتصرف من المستشفى كما هو مبين بكشف الحساب وهذا إقرار منا.',signs:['وحدة القسم','المحصل','مدير دار الإدارة','مدير المستشفى']},
+  med:{t:'فاتورة الأدوية لمريض',kind:'items',rows:22,decl:'ثا المعرفة: .............. يقسم: .............. بأن المريض: ................................................................ مادى العلاج الموضح بمافيه والمتصرف من المستشفى كما هو مبين بكشف الحساب وهذا إقرار منا.',signs:['وحدة القسم','المحصل','مدير مالي إداري','مدير المستشفى']},
+  must:{t:'فاتورة المستلزمات لمريض',kind:'items',rows:20,decl:'استخدام المستلزمات الواردة بكشف الحساب لأن أسعار المستلزمات بالمسجلة في كشف الحساب طبقًا للقائمة الأسعار المسلمة إلينا من مسئول المستلزمات بالمستشفى.',signs:['محررة القسم','المحصل','مدير مالي إداري','مدير المستشفى'],date:true}
 };
+function syncInvHead(f,val){['lab','med','must'].forEach(function(c){var e=$('#inv-'+c+'-'+f);if(e&&e.value!==val)e.value=val})}
 function viewInvForms(){
-  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return viewHome();
-  var ty=(TYPES[c.type]||TYPES.nafqa).t;
-  function formCard(code){
+  function headFields(code){
+    return '<div class="row2"><div class="field"><label>المريض</label><input class="inp" id="inv-'+code+'-patient" oninput="syncInvHead(\'patient\',this.value)"></div>'+
+    '<div class="field"><label>اسم القسيم</label><input class="inp" id="inv-'+code+'-qism" oninput="syncInvHead(\'qism\',this.value)"></div></div>'+
+    '<div class="row2"><div class="field"><label>رقم القومي</label><input class="inp" id="inv-'+code+'-nid" oninput="syncInvHead(\'nid\',this.value)"></div>'+
+    '<div class="field"><label>الإجراء الطبي</label><input class="inp" id="inv-'+code+'-proc" value="غسيل كلوي" oninput="syncInvHead(\'proc\',this.value)"></div></div>'+
+    '<div class="field"><label>الوعاء المالي</label><input class="inp" id="inv-'+code+'-waea" oninput="syncInvHead(\'waea\',this.value)"></div>';
+  }
+  function itemCard(code){
     var f=INV_FORMS[code];var trs='';
     for(var i=1;i<=f.rows;i++){
-      trs+='<tr><td class="num" style="width:30px">'+i+'</td>'+
+      trs+='<tr><td class="num" style="width:26px">'+i+'</td>'+
       '<td><input class="inp" id="inv-'+code+'-n'+i+'" placeholder="اسم الصنف"></td>'+
-      '<td style="width:60px"><input class="inp" id="inv-'+code+'-u'+i+'" placeholder="وحدة"></td>'+
-      '<td style="width:60px"><input class="inp num" id="inv-'+code+'-q'+i+'" placeholder="عدد" oninput="invRow(\''+code+'\','+i+')"></td>'+
-      '<td style="width:80px"><input class="inp num" id="inv-'+code+'-p'+i+'" placeholder="سعر" oninput="invRow(\''+code+'\','+i+')"></td>'+
-      '<td class="num" style="width:80px" id="inv-'+code+'-t'+i+'"></td></tr>';
+      '<td style="width:54px"><input class="inp" id="inv-'+code+'-u'+i+'" placeholder="وحدة"></td>'+
+      '<td style="width:54px"><input class="inp num" id="inv-'+code+'-q'+i+'" placeholder="عدد" oninput="invRow(\''+code+'\','+i+')"></td>'+
+      '<td style="width:70px"><input class="inp num" id="inv-'+code+'-p'+i+'" placeholder="سعر" oninput="invRow(\''+code+'\','+i+')"></td>'+
+      '<td class="num" style="width:70px" id="inv-'+code+'-t'+i+'"></td></tr>';
     }
-    return '<div class="card"><h3>🧾 فاتورة '+f.t+' لمريض</h3>'+
-    '<div class="row2"><div class="field"><label>رقم القومي</label><input class="inp" id="inv-'+code+'-nid" placeholder="..."></div>'+
-    '<div class="field"><label>القسم</label><input class="inp" id="inv-'+code+'-dept" placeholder="الوحدة العلاجية"></div></div>'+
-    '<div class="field"><label>الإجراء الطبي</label><input class="inp" id="inv-'+code+'-proc" value="غسيل كلوي"></div>'+
-    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>م</th><th>اسم الصنف</th><th>الوحدة</th><th>العدد</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>'+trs+'</tbody></table></div>'+
+    return '<div class="card"><h3>🧾 '+f.t+' <span class="mut" style="font-size:.68rem;font-weight:400">('+f.rows+' صنف)</span></h3>'+headFields(code)+
+    '<div class="tbl-wrap" style="margin-top:8px"><table class="tbl"><thead><tr><th>م</th><th>اسم الصنف</th><th>الوحدة</th><th>العدد</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>'+trs+'</tbody></table></div>'+
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b>الإجمالي: <span class="num" id="inv-'+code+'-grand" style="color:var(--accent)">0 ج.م</span></b>'+
-    '<button class="btn btn-p btn-sm" onclick="printInvForm(\''+code+'\')">🖨️ طباعة الفاتورة</button></div></div>';
+    '<button class="btn btn-p btn-sm" onclick="printInvForm(\''+code+'\')">🖨️ طباعة الورقة دي</button></div></div>';
   }
-  return '<div class="topbar"><button class="icon-btn" onclick="go(\'case\')">➡</button>'+
-  '<div class="t"><b>📋 الفواتير</b><span>'+esc(c.name)+' — '+ty+'</span></div></div>'+
-  '<p class="hint" style="padding:0 16px 10px">عبّي خانات أي فاتورة واضغط طباعتها — اسم المريض والتصنيف بيتطبعوا تلقائي. مفيش حاجة بتتحفظ هنا، دي نماذج للتعبئة والطباعة بس.</p>'+
-  formCard('lab')+formCard('med')+formCard('must')+
+  var hs=INV_FORMS.hashw;
+  var hrows=hs.services.map(function(s,i){var n=i+1;
+    return '<tr><td><input class="inp" id="inv-hashw-n'+n+'" value="'+s+'"></td>'+
+    '<td style="width:84px"><input class="inp num" id="inv-hashw-p'+n+'" placeholder="سعر" oninput="invRow(\'hashw\','+n+')"></td>'+
+    '<td style="width:64px"><input class="inp num" id="inv-hashw-q'+n+'" placeholder="عدد" oninput="invRow(\'hashw\','+n+')"></td>'+
+    '<td class="num" style="width:70px" id="inv-hashw-t'+n+'"></td></tr>';
+  }).join('');
+  var hashwCard='<div class="card"><h3>🧾 '+hs.t+'</h3>'+
+  '<div class="row2"><div class="field"><label>اسم المريض</label><input class="inp" id="inv-hashw-patient"></div>'+
+  '<div class="field"><label>القسم</label><input class="inp" id="inv-hashw-dept" value="'+hs.dept+'"></div></div>'+
+  '<div class="row2"><div class="field"><label>الطبيب المعالج</label><input class="inp" id="inv-hashw-doc"></div>'+
+  '<div class="field"><label>التشخيص</label><input class="inp" id="inv-hashw-diag"></div></div>'+
+  '<div class="row2"><div class="field"><label>تاريخ الدخول</label><input class="inp" type="date" id="inv-hashw-din"></div>'+
+  '<div class="field"><label>تاريخ الخروج</label><input class="inp" type="date" id="inv-hashw-dout"></div></div>'+
+  '<div class="field"><label>رقم تذكرة الدخول</label><input class="inp" id="inv-hashw-tkt"></div>'+
+  '<div class="tbl-wrap" style="margin-top:8px"><table class="tbl"><thead><tr><th>الخدمة المقدمة</th><th>سعر الخدمة</th><th>العدد</th><th>الإجمالي</th></tr></thead><tbody>'+hrows+'</tbody></table></div>'+
+  '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b>الإجمالي: <span class="num" id="inv-hashw-grand" style="color:var(--accent)">0 ج.م</span></b>'+
+  '<button class="btn btn-p btn-sm" onclick="printInvForm(\'hashw\')">🖨️ طباعة الورقة دي</button></div></div>';
+  return '<div class="topbar"><button class="icon-btn" onclick="go(\'home\')">➡</button>'+
+  '<div class="t"><b>📋 الفواتير</b><span>4 نماذج — نفقة وتكافل</span></div></div>'+
+  '<div class="card" style="border:1.5px solid var(--accent)"><h3>🖨️ طباعة</h3>'+
+  '<p class="hint" style="margin-bottom:10px">عبّي اللي انت عايزه وسيب الباقي فاضي — كل فاتورة ليها زرار طباعتها لوحدها، أو اطبع الأربع ورق ورا بعض من هنا.</p>'+
+  '<button class="btn btn-a btn-block" onclick="printAllInvoices()">🖨️ اطبع الكل (4 ورق)</button></div>'+
+  hashwCard+itemCard('lab')+itemCard('med')+itemCard('must')+
   '<div class="bottomnav">'+
   '<button onclick="go(\'home\')"><span class="ic">🏠</span>الرئيسية</button>'+
   '<button onclick="go(\'settings\')"><span class="ic">⚙️</span>الإعدادات</button></div>';
@@ -949,33 +975,47 @@ function invRow(code,i){
   for(var j=1;j<=f.rows;j++){var q2=Number($('#inv-'+code+'-q'+j).value)||0,p2=Number($('#inv-'+code+'-p'+j).value)||0;if(q2&&p2)tot+=q2*p2}
   var g=$('#inv-'+code+'-grand');if(g)g.textContent=num(tot)+' ج.م';
 }
-function printInvForm(code){
-  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+function invFormHtml(code){
   var f=INV_FORMS[code];
   function v(id){var e=document.getElementById(id);return e?(e.value||'').trim():''}
-  var rows='',tot=0;
-  for(var i=1;i<=f.rows;i++){
-    var n=v('inv-'+code+'-n'+i),u=v('inv-'+code+'-u'+i),q=Number(v('inv-'+code+'-q'+i))||0,p=Number(v('inv-'+code+'-p'+i))||0;
-    if(!n&&!q&&!p)continue;
-    var t=q&&p?q*p:0;tot+=t;
-    rows+='<tr><td>'+i+'</td><td>'+esc(n)+'</td><td>'+esc(u)+'</td><td>'+(q||'')+'</td><td>'+(p?num(p):'')+'</td><td>'+(t?num(t):'')+'</td></tr>';
-  }
-  if(!rows)rows='<tr><td colspan="6" style="text-align:center">الفاتورة فاضية — املأ الأصناف الأول</td></tr>';
-  var signHtml=f.signs.map(function(s){return '<div style="text-align:center;flex:1"><div style="border-top:1px solid #333;padding-top:6px;margin-top:50px">'+s+'</div></div>'}).join('');
-  printOpen(
-    '<h1 style="text-align:center">فاتورة '+f.t+' لمريض</h1>'+
-    '<p class="sub" style="text-align:center">الوعاء المالي (  )</p>'+
+  var head='',rows='',tot=0,i,n,u,q,p,t;
+  if(f.kind==='services'){
+    head='<p class="sub" style="text-align:center;font-weight:700;margin-bottom:2px">مديرية الشئون الصحية بالدقهلية — مستشفى دكرنس العام</p>'+
+    '<h1 style="text-align:center">'+f.t+'</h1>'+
+    '<p class="sub" style="text-align:center">قسم ( '+esc(v('inv-hashw-dept')||f.dept)+' )</p>'+
     '<div class="box">'+
-    '<p class="meta">المريض: <b>'+esc(c.name)+'</b> — التصنيف: <b>'+(TYPES[c.type]||TYPES.nafqa).t+'</b></p>'+
-    '<p class="meta">رقم القومي: <b>'+esc(v('inv-'+code+'-nid')||'—')+'</b> — اسم القسم: <b>'+esc(v('inv-'+code+'-dept')||'—')+'</b></p>'+
-    '<p class="meta">الإجراء الطبي: <b>'+esc(v('inv-'+code+'-proc')||'—')+'</b></p></div>'+
-    '<table><thead><tr><th>م</th><th>اسم الصنف</th><th>الوحدة</th><th>العدد</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>'+rows+'</tbody></table>'+
-    '<div class="box" style="display:flex;justify-content:space-between"><b>الإجمالي</b><b>'+num(tot)+' ج.م</b></div>'+
-    '<p class="meta" style="margin-top:14px;line-height:2">'+esc(f.decl)+'</p>'+
-    (f.date?'<p class="meta">تاريخ: &nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</p>':'')+
-    '<div style="display:flex;gap:30px;margin-top:10px">'+signHtml+'</div>'
-  );
+    '<p class="meta">اسم المريض: <b>'+esc(v('inv-hashw-patient'))+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; تاريخ الدخول: <b>'+esc(v('inv-hashw-din'))+'</b></p>'+
+    '<p class="meta">الطبيب المعالج: <b>'+esc(v('inv-hashw-doc'))+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; تاريخ الخروج: <b>'+esc(v('inv-hashw-dout'))+'</b></p>'+
+    '<p class="meta">التشخيص: <b>'+esc(v('inv-hashw-diag'))+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; رقم تذكرة الدخول: <b>'+esc(v('inv-hashw-tkt'))+'</b></p></div>';
+    rows='<table><thead><tr><th>الخدمة المقدمة</th><th>سعر الخدمة</th><th>العدد</th><th>الإجمالي</th></tr></thead><tbody>';
+    for(i=1;i<=f.services.length;i++){
+      n=esc(v('inv-hashw-n'+i));q=Number(v('inv-hashw-q'+i))||0;p=Number(v('inv-hashw-p'+i))||0;
+      t=q&&p?q*p:0;tot+=t;
+      rows+='<tr><td>'+n+'</td><td>'+(p?num(p):'')+'</td><td>'+(q||'')+'</td><td>'+(t?num(t):'')+'</td></tr>';
+    }
+    rows+='<tr><td style="font-weight:700">الإجمالي</td><td></td><td></td><td style="font-weight:700">'+num(tot)+' ج.م</td></tr></tbody></table>';
+  }else{
+    head='<h1 style="text-align:center">'+f.t+'</h1>'+
+    '<p class="sub" style="text-align:center">الوعاء المالي ( '+esc(v('inv-'+code+'-waea'))+' )</p>'+
+    '<div class="box">'+
+    '<p class="meta">المريض: <b>'+esc(v('inv-'+code+'-patient'))+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; اسم القسيم: <b>'+esc(v('inv-'+code+'-qism'))+'</b></p>'+
+    '<p class="meta">رقم القومي: <b>'+esc(v('inv-'+code+'-nid'))+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; الإجراء الطبي: <b>'+esc(v('inv-'+code+'-proc'))+'</b></p></div>';
+    rows='<table><thead><tr><th>م</th><th>اسم الصنف</th><th>الوحدة</th><th>العدد</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>';
+    for(i=1;i<=f.rows;i++){
+      n=esc(v('inv-'+code+'-n'+i));u=esc(v('inv-'+code+'-u'+i));q=Number(v('inv-'+code+'-q'+i))||0;p=Number(v('inv-'+code+'-p'+i))||0;
+      t=q&&p?q*p:0;tot+=t;
+      rows+='<tr><td>'+i+'</td><td>'+n+'</td><td>'+u+'</td><td>'+(q||'')+'</td><td>'+(p?num(p):'')+'</td><td>'+(t?num(t):'')+'</td></tr>';
+    }
+    rows+='<tr><td></td><td style="font-weight:700">الإجمالي</td><td></td><td></td><td></td><td style="font-weight:700">'+num(tot)+' ج.م</td></tr></tbody></table>';
+  }
+  var signHtml=f.signs.map(function(s){return '<div style="text-align:center;flex:1"><div style="border-top:1px solid #333;padding-top:6px;margin-top:52px">'+s+'</div></div>'}).join('');
+  var tail=(f.decl?'<p class="meta" style="margin-top:14px;line-height:2.2">'+f.decl+'</p>':'')+
+  (f.date?'<p class="meta" style="margin-top:6px">تاريخ: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</p>':'')+
+  '<div style="display:flex;gap:26px;margin-top:12px">'+signHtml+'</div>';
+  return '<div class="sheet">'+head+rows+tail+'</div>';
 }
+function printInvForm(code){printOpen(invFormHtml(code))}
+function printAllInvoices(){printOpen(INV_ORDER.map(function(c){return invFormHtml(c)}).join('<div style="page-break-after:always"></div>'))}
 function delCase(){
   var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
   if(!confirm('⚠️ هتحذف حالة «'+c.name+'» وكل سجل صرفها نهائيًا. متأكد؟'))return;
