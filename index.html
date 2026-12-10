@@ -162,9 +162,10 @@ tbody tr:last-child td{border-bottom:none}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 'use strict';
-var V='hta-2026-12-10a';
+var V='hta-2026-12-10b';
 window.APP_VERSION=V;
 var LS={cases:'hta_cases',settings:'hta_settings',mt_cases:'hta_mt_cases',mt_settings:'hta_mt_settings',sess:'hta_sess',vid:'hta_vid'};
 var FB={ready:false,connected:false,authed:false};
@@ -448,10 +449,12 @@ function viewCase(){
     ?'<div class="meta-item"><div class="k">بداية القرار</div><div class="v">'+fmtDate(c.startDate)+'</div></div><div class="meta-item"><div class="k">نهاية القرار — تلقائي 5 شهور ونص</div><div class="v">'+fmtDate(c.endDate)+'</div></div><div class="meta-item"><div class="k">المبلغ الكلي</div><div class="v num">'+num(c.total)+' ج.م</div></div><div class="meta-item"><div class="k">سعر الكيس</div><div class="v">مغسول '+num(settings.maghsolPrice)+' / فلتر '+num(settings.filterPrice)+'</div></div>'
     :'<div class="meta-item"><div class="k">تاريخ التسجيل</div><div class="v">'+dstr(c.createdAt)+'</div></div>'+
     (c.type==='iqtisadi'?'<div class="meta-item"><div class="k">المبلغ</div><div class="v num">'+num(c.amount||0)+' ج.م</div></div><div class="meta-item"><div class="k">رقم الإيصال</div><div class="v num">'+esc(c.receipt||'—')+'</div></div>':''))+
-  '</div>'+hero+'</div>'+
+  '<div class="meta-item"><div class="k">الفئة</div><div class="v">'+(c.group==='child'?'👶 طفل':'🧑 كبير')+'</div></div></div>'+hero+'</div>'+
   '<div class="card"><h3>💸 تسجيل صرف جديد</h3>'+form+'</div>'+
   '<div class="card"><h3>📜 سجل الصرف ('+((c.spends||[]).length)+')</h3>'+
   (spends||'<div class="empty"><div class="eic">📭</div>لسه مفيش صرف مسجل</div>')+'</div>'+
+  (c.type==='iqtisadi'?paymentsCardHtml(c):'')+
+  docsCardHtml(c)+
   '<div class="bottomnav">'+
   '<button class="'+(CUR.view==='home'?'on':'')+'" onclick="go(\'home\')"><span class="ic">🏠</span>الرئيسية</button>'+
   '<button class="'+(CUR.view==='settings'?'on':'')+'" onclick="go(\'settings\')"><span class="ic">⚙️</span>الإعدادات</button></div>';
@@ -548,7 +551,14 @@ function printCase(){
     '<p class="meta">'+summary+'</p>'+
     '</div>'+
     '<h2>سجل الصرف والمتابعة</h2>'+
-    '<table><thead><tr><th>#</th><th>التاريخ</th><th>البيان</th><th>القيمة</th><th>ملاحظة</th></tr></thead><tbody>'+rows+'</tbody></table>'
+    '<table><thead><tr><th>#</th><th>التاريخ</th><th>البيان</th><th>القيمة</th><th>ملاحظة</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+    ((c.docs&&c.docs.length)||(c.papers>0)?(
+      '<h2>مستندات الحالة</h2>'+
+      '<p class="meta">عدد الورق في الملف: <b>'+num(c.papers||0)+' ورقة</b></p>'+
+      (c.docs&&c.docs.length?'<table><thead><tr><th>#</th><th>المستند</th><th>تاريخ الرفع</th></tr></thead><tbody>'+
+        c.docs.map(function(d,i){return '<tr><td>'+(i+1)+'</td><td>'+esc(d.label||'مستند')+'</td><td>'+fmtDate(new Date(d.at).toISOString().slice(0,10))+'</td></tr>'}).join('')+
+      '</tbody></table>':'<p class="meta">مفيش مستندات مرفوعة</p>')
+    ):'')
   );
 }
 function printStats(){
@@ -587,6 +597,156 @@ function printStats(){
     '<table><thead><tr><th>#</th><th>الاسم</th><th>التصنيف</th><th>مغسول</th><th>فلتر</th><th>تأمين</th><th>التواريخ والكميات</th></tr></thead><tbody>'+rows+'</tbody></table>'
   );
 }
+
+/* ================= مستندات الحالة وعدد الورق ================= */
+function docSlots(c){
+  var g=c.group==='child'?'child':'adult';
+  var base=(g==='child')
+    ?[['guardian','صورة بطاقة ولي الأمر'],['insbook','أول صفحة كراسة التأمين'],['inscard','كارنيه التأمين'],['birth','شهادة الميلاد أو بطاقة الرقم القومي']]
+    :[['idcard','صورة البطاقة'],['inscard','صورة بطاقة التأمين']];
+  if(c.type==='iqtisadi')base=[['idcard','صورة البطاقة']];
+  if(c.type==='nafqa')base.unshift(['decree','صورة قرار النفقة']);
+  if(c.type==='takafol')base.unshift(['decree','صورة قرار التكافل']);
+  return base;
+}
+function docsCardHtml(c){
+  var slots=docSlots(c);
+  var docs=c.docs||[];
+  var rows=slots.map(function(sl){
+    var d=null;docs.forEach(function(x){if(x.key===sl[0])d=x});
+    return '<div class="spend-row"><div class="ic" style="background:rgba(232,182,76,.12)">📄</div>'+
+    '<div class="dt"><b>'+sl[1]+'</b><span>'+(d?('✅ '+fmtDate(new Date(d.at).toISOString().slice(0,10))+' — '+(d.local?'محفوظة على الجهاز ⚠️':'على السحابة ☁️')):'لسه مرفوعش')+'</span></div>'+
+    (d?'<div style="display:flex;gap:6px"><button class="btn btn-g btn-sm" onclick="viewDoc(\''+d.key+'\')">👁️ عرض</button><button class="btn btn-d btn-sm" onclick="delDoc(\''+d.key+'\')">🗑️</button></div>'
+      :'<label class="btn btn-p btn-sm" style="cursor:pointer;white-space:nowrap">📷 صور<input type="file" accept="image/*" capture="environment" hidden onchange="handleDoc(this,\''+sl[0]+'\',\''+sl[1].replace(/'/g,'')+'\')"></label>')+'</div>';
+  }).join('');
+  var extra=docs.filter(function(d){return !slots.some(function(s){return s[0]===d.key})});
+  var extraRows=extra.map(function(d){
+    return '<div class="spend-row"><div class="ic" style="background:rgba(20,200,178,.1)">🗃️</div>'+
+    '<div class="dt"><b>'+esc(d.label||'مستند إضافي')+'</b><span>'+fmtDate(new Date(d.at).toISOString().slice(0,10))+'</span></div>'+
+    '<div style="display:flex;gap:6px"><button class="btn btn-g btn-sm" onclick="viewDoc(\''+d.key+'\')">👁️ عرض</button><button class="btn btn-d btn-sm" onclick="delDoc(\''+d.key+'\')">🗑️</button></div></div>';
+  }).join('');
+  return '<div class="card"><h3>📎 مستندات الحالة ('+docs.length+')</h3>'+
+  '<div class="field"><label>عدد الورق المتصوّر في ملف الحالة</label><input class="inp" type="number" min="0" id="doc-papers" value="'+(c.papers||0)+'" onchange="savePapers(this.value)"></div>'+
+  rows+
+  '<label class="btn btn-g btn-block" style="cursor:pointer;margin-top:10px">➕ إضافة مستند إضافي (أي صورة)<input type="file" accept="image/*" hidden onchange="handleDoc(this,\'x\'+Date.now(),\'مستند إضافي\')"></label>'+
+  (extraRows||'')+
+  '<p class="hint" style="margin-top:10px">الصور بتتصغر وبتترفع على السحابة المقفولة — ممكن تصور من الكاميرا على طول 📷</p></div>';
+}
+function handleDoc(inp,key,label){
+  var f=inp.files[0];inp.value='';if(!f)return;
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  toast('⏳ جاري تجهيز الصورة...');
+  var r=new FileReader();
+  r.onload=function(){
+    var img=new Image();
+    img.onload=function(){
+      var max=1400,sc=Math.min(1,max/Math.max(img.width,img.height));
+      var cv=document.createElement('canvas');
+      cv.width=Math.round(img.width*sc);cv.height=Math.round(img.height*sc);
+      cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+      cv.toBlob(function(blob){
+        if(!blob)return toast('حصلت مشكلة في تجهيز الصورة','err');
+        c.docs=(c.docs||[]).filter(function(x){return x.key!==key});
+        var doc={key:key,label:label,name:f.name||'صورة',size:blob.size,at:Date.now()};
+        function done(msg,local){doc.local=!!local;c.docs.push(doc);c.updatedAt=Date.now();touch();render();toast(msg)}
+        if(FB.authed&&window.firebase&&firebase.storage){
+          doc.path='htuacc/'+c.id+'/'+key+'-'+Date.now()+'.jpg';
+          toast('⏳ جاري الرفع للسحابة...');
+          firebase.storage().ref(doc.path).put(blob).then(function(){
+            done('اترفعت الصورة على السحابة ✅',false);
+          }).catch(function(){
+            doc.data=cv.toDataURL('image/jpeg',0.75);
+            done('مشكلة في السحابة — اتحفظت على الجهاز ⚠️',true);
+          });
+        }else{
+          doc.data=cv.toDataURL('image/jpeg',0.75);
+          done('اتحفظت على الجهاز — هتترفع مع أول مزامنة ⚠️',true);
+        }
+      },'image/jpeg',0.75);
+    };
+    img.src=r.result;
+  };
+  r.readAsDataURL(f);
+}
+function viewDoc(key){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  var d=null;(c.docs||[]).forEach(function(x){if(x.key===key)d=x});
+  if(!d)return;
+  if(d.data){printOpen('<h1>'+esc(d.label||'مستند')+' — '+esc(c.name)+'</h1><p class="sub">'+esc(settings.siteName||'')+'</p><img src="'+d.data+'" style="max-width:100%;border:1px solid #333">');return}
+  if(d.path&&FB.authed&&window.firebase&&firebase.storage){
+    toast('⏳ جاري فتح الصورة...');
+    firebase.storage().ref(d.path).getDownloadURL().then(function(u){window.open(u,'_blank')}).catch(function(){toast('مشكلة في فتح الصورة من السحابة','err')});
+  }else toast('الصورة على السحابة — محتاج نت ومزامنة شغالة','err');
+}
+function delDoc(key){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  if(!confirm('تمسح المستند ده؟'))return;
+  var d=null;(c.docs||[]).forEach(function(x){if(x.key===key)d=x});
+  c.docs=(c.docs||[]).filter(function(x){return x.key!==key});
+  c.updatedAt=Date.now();touch();render();
+  if(d&&d.path&&FB.authed&&window.firebase&&firebase.storage){firebase.storage().ref(d.path).delete().catch(function(){})}
+  toast('اتمسح ✅');
+}
+function savePapers(v){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  c.papers=Number(v)||0;c.updatedAt=Date.now();touch();toast('اتحفظ عدد الورق ✅');
+}
+
+/* ================= دفتر دفعات الاقتصادي ================= */
+function paymentsCardHtml(c){
+  var pays=(c.payments||[]).slice().sort(function(a,b){return(b.date||'').localeCompare(a.date||'')});
+  var tot=0;pays.forEach(function(p){tot+=Number(p.amount)||0});
+  var rows=pays.map(function(p){
+    return '<div class="spend-row"><div class="ic" style="background:rgba(232,182,76,.12)">🧾</div>'+
+    '<div class="dt"><b>'+num(p.amount)+' ج.م — إيصال '+esc(p.receipt||'—')+'</b><span>'+fmtDate(p.date)+'</span></div>'+
+    '<div style="display:flex;gap:6px"><button class="btn btn-g btn-sm" onclick="printReceipt(\''+p.id+'\')">🖨️</button><button class="btn btn-d btn-sm" onclick="delPayment(\''+p.id+'\')">🗑️</button></div></div>';
+  }).join('');
+  var rest=(Number(c.amount)||0)-tot;
+  return '<div class="card"><h3>🧾 دفتر الدفعات — الاقتصادي</h3>'+
+  '<div class="box" style="border:1px solid var(--stroke);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:.85rem">'+
+  '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>إجمالي الحالة</span><b class="num">'+num(c.amount||0)+' ج.م</b></div>'+
+  '<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>المدفوع ('+pays.length+' دفعة)</span><b class="num" style="color:var(--primary)">'+num(tot)+' ج.م</b></div>'+
+  '<div style="display:flex;justify-content:space-between"><span>المتبقي</span><b class="num" style="color:'+(rest<=0?'#ff7b7b':'var(--accent)')+'">'+num(rest)+' ج.م</b></div></div>'+
+  '<div class="row2"><div class="field"><label>التاريخ</label><input class="inp" type="date" id="pay-date" value="'+todayStr()+'"></div>'+
+  '<div class="field"><label>مبلغ الدفعة (ج.م)</label><input class="inp" type="number" min="1" id="pay-amt" placeholder="مثال: 300"></div></div>'+
+  '<div class="field"><label>رقم الإيصال</label><input class="inp" id="pay-rc" placeholder="مثال: 1453"></div>'+
+  '<button class="btn btn-a btn-block" onclick="addPayment()">➕ تسجيل دفعة في الدفتر</button>'+
+  (rows||'<p class="hint" style="margin-top:10px">لسه مفيش دفعات مسجلة في الدفتر</p>')+'</div>';
+}
+function addPayment(){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  var amt=Number($('#pay-amt').value)||0,rc=($('#pay-rc').value||'').trim(),dt=$('#pay-date').value||todayStr();
+  if(amt<1)return toast('اكتب مبلغ الدفعة','err');
+  if(!rc)return toast('اكتب رقم الإيصال','err');
+  c.payments=c.payments||[];
+  c.payments.push({id:uid(),date:dt,amount:amt,receipt:rc,at:Date.now()});
+  c.updatedAt=Date.now();touch();render();toast('اتسجلت الدفعة ✅ — تقدر تطبع الإيصال من علامة الطباعة');
+}
+function delPayment(pid){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  if(!confirm('تمسح الدفعة دي من الدفتر؟'))return;
+  c.payments=(c.payments||[]).filter(function(x){return x.id!==pid});
+  c.updatedAt=Date.now();touch();render();toast('اتمسحت ✅');
+}
+function printReceipt(pid){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  var p=null;(c.payments||[]).forEach(function(x){if(x.id===pid)p=x});
+  if(!p)return;
+  printOpen(
+    '<h1>إيصال استلام دفعة</h1>'+
+    '<p class="sub">'+esc(settings.siteName||'حسابات مرضى الوحدة العلاجية')+' — '+fmtDate(p.date)+'</p>'+
+    '<div class="box" style="font-size:15px">'+
+    '<p class="meta">رقم الإيصال: <b>'+esc(p.receipt)+'</b></p>'+
+    '<p class="meta">استلمنا من السيد/ة: <b>'+esc(c.name)+'</b></p>'+
+    '<p class="meta">مبلغاً وقدره: <b>'+num(p.amount)+' جنيه مصري ('+num(p.amount)+' ج.م)</b></p>'+
+    '<p class="meta">وذلك عن: <b>حساب حالة اقتصادية — وحدة الغسيل الكلوي</b></p>'+
+    '</div>'+
+    '<div style="display:flex;justify-content:space-between;margin-top:60px;font-size:13px">'+
+    '<div style="text-align:center;width:40%"><div style="border-top:1px solid #333;padding-top:6px">توقيع المستلم</div></div>'+
+    '<div style="text-align:center;width:40%"><div style="border-top:1px solid #333;padding-top:6px">توقيع أمين الصندوق</div></div>'+
+    '</div>'
+  );
+}
 function delCase(){
   var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
   if(!confirm('⚠️ هتحذف حالة «'+c.name+'» وكل سجل صرفها نهائيًا. متأكد؟'))return;
@@ -602,8 +762,9 @@ function closeModal(){var b=$('#modal-bg');if(b)b.remove()}
 function openCaseModal(){
   openModal('<h3>➕ حالة جديدة</h3>'+
   '<div class="field"><label>اسم الحالة</label><input class="inp" id="nc-name" placeholder="اسم المريض"></div>'+
-  '<div class="field"><label>التصنيف</label><select class="inp" id="nc-type" onchange="ncTypeChange()">'+
+  '<div class="row2"><div class="field"><label>التصنيف</label><select class="inp" id="nc-type" onchange="ncTypeChange()">'+
   '<option value="nafqa">نفقة</option><option value="taamin">تأمين</option><option value="iqtisadi">اقتصادي</option><option value="takafol">تكافل</option></select></div>'+
+  '<div class="field"><label>الفئة</label><select class="inp" id="nc-group"><option value="adult">كبير</option><option value="child">طفل</option></select></div></div>'+
   '<div id="nc-extra"></div>'+
   '<button class="btn btn-p btn-block" onclick="saveCase()">💾 حفظ الحالة</button>');
   ncTypeChange();
@@ -629,7 +790,7 @@ function saveCase(){
   var name=($('#nc-name').value||'').trim();
   if(!name)return toast('اكتب اسم الحالة','err');
   var t=$('#nc-type').value;
-  var c={id:uid(),name:name,type:t,createdAt:Date.now(),updatedAt:Date.now(),spends:[]};
+  var c={id:uid(),name:name,type:t,group:($('#nc-group')?$('#nc-group').value:'adult'),createdAt:Date.now(),updatedAt:Date.now(),spends:[],docs:[],payments:[]};
   if(t==='taamin'){
     c.letterDate=$('#nc-ld').value||'';c.bags=Number($('#nc-bags').value)||0;
     if(c.bags<1)return toast('اكتب عدد الأكياس','err');
@@ -648,8 +809,9 @@ function editCaseModal(){
   var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
   openModal('<h3>✏️ تعديل الحالة</h3>'+
   '<div class="field"><label>اسم الحالة</label><input class="inp" id="ec-name" value="'+esc(c.name)+'"></div>'+
-  '<div class="field"><label>التصنيف</label><select class="inp" id="ec-type" onchange="ecTypeChange()">'+
+  '<div class="row2"><div class="field"><label>التصنيف</label><select class="inp" id="ec-type" onchange="ecTypeChange()">'+
   Object.keys(TYPES).map(function(k){return '<option value="'+k+'"'+(c.type===k?' selected':'')+'>'+TYPES[k].t+'</option>'}).join('')+'</select></div>'+
+  '<div class="field"><label>الفئة</label><select class="inp" id="ec-group"><option value="adult"'+(c.group!=='child'?' selected':'')+'>كبير</option><option value="child"'+(c.group==='child'?' selected':'')+'>طفل</option></select></div></div>'+
   '<div id="ec-extra"></div>'+
   '<button class="btn btn-p btn-block" onclick="saveEditCase()">💾 حفظ التعديلات</button>');
   window._ec=c;ecTypeChange();
@@ -675,7 +837,7 @@ function ecTypeChange(){
 function saveEditCase(){
   var c=window._ec;if(!c)return;
   var name=($('#ec-name').value||'').trim();if(!name)return toast('اكتب الاسم','err');
-  c.name=name;var oldType=c.type;var t=$('#ec-type').value;c.type=t;
+  c.name=name;var oldType=c.type;var t=$('#ec-type').value;c.type=t;c.group=($('#ec-group')?$('#ec-group').value:'adult');
   if(t==='taamin'){c.letterDate=$('#ec-ld').value||'';c.bags=Number($('#ec-bags').value)||0;c.startDate='';c.endDate='';c.total=0;c.amount=0;c.receipt=''}
   else if(t==='nafqa'){c.startDate=$('#ec-sd').value||'';c.endDate=nafqaEnd(c.startDate);c.total=Number($('#ec-total').value)||0;c.letterDate='';c.bags=0;c.amount=0;c.receipt=''}
   else if(t==='iqtisadi'){c.amount=Number($('#ec-amt').value)||0;c.receipt=($('#ec-rc').value||'').trim();c.letterDate='';c.bags=0;c.startDate='';c.endDate='';c.total=0;if(c.amount<1)return toast('اكتب مبلغ الحالة','err');if(!c.receipt)return toast('اكتب رقم الإيصال','err')}
