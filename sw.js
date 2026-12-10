@@ -1,4 +1,4 @@
-const CACHE = 'hta-v5';
+const CACHE = 'hta-v6';
 const CORE = ['./', './index.html', './manifest.json', './version.json', './icon-192.png'];
 
 self.addEventListener('install', e => {
