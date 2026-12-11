@@ -165,7 +165,7 @@ tbody tr:last-child td{border-bottom:none}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 'use strict';
-var V='hta-2026-12-10e';
+var V='hta-2026-12-10f';
 window.APP_VERSION=V;
 var LS={cases:'hta_cases',settings:'hta_settings',mt_cases:'hta_mt_cases',mt_settings:'hta_mt_settings',sess:'hta_sess',vid:'hta_vid'};
 var FB={ready:false,connected:false,authed:false};
@@ -432,7 +432,7 @@ function viewCase(){
     else if(sp.kind==='maghsol'){ic='🩸';am=sp.amount?'−'+num(sp.amount)+' ج.م':'−'+num(sp.qty)+' كيس'}
     else if(sp.kind==='filter'){ic='🧫';am=sp.amount?'−'+num(sp.amount)+' ج.م':'−'+num(sp.qty)+' كيس'}
     else{ic='📝';am=''}
-    var invBtn=sp.inv?'<button class="icon-btn" style="width:32px;height:32px;font-size:.85rem" onclick="printSpendInvoice(\''+sp.id+'\')" title="طباعة الفاتورة بالإثباتات">🧾</button>':'';
+    var invBtn=(sp.inv||c.type==='nafqa')?'<button class="icon-btn" style="width:32px;height:32px;font-size:.85rem" onclick="printSpendInvoice(\''+sp.id+'\')" title="طباعة الفاتورة بالإثباتات">🧾</button>':'';
     return '<div class="spend-row"><div class="ic" style="background:rgba(20,200,178,.1)">'+ic+'</div>'+
     '<div class="dt"><b>'+esc(sp.label||(sp.kind==='bags'?'صرف أكياس':sp.kind==='maghsol'?'كيس مغسول':sp.kind==='filter'?'كيس فلتر':'ملاحظة'))+'</b>'+
     '<span>'+fmtDate(sp.date)+(sp.note?' • '+esc(sp.note):'')+(sp.imgs&&sp.imgs.length?' • 📷 '+sp.imgs.length+' إثبات':'')+'</span></div>'+
@@ -1151,9 +1151,16 @@ function uploadSpendImgs(cid,sp){
     }catch(e){}
   });
 }
+function synthInvForSpend(c,sp){
+  var svc=(sp.qty&&sp.price)?[{i:1,n:'كيماوى الدم',p:Number(sp.price)||0,q:Number(sp.qty)||0}]:[];
+  var base={patient:c.name,qism:'',nid:'',proc:'غسيل كلوي',rows:[]};
+  return {hashw:{dept:INV_FORMS.hashw.dept,patient:c.name,doc:'',diag:'',din:'',dout:'',tkt:'',services:svc},
+    lab:Object.assign({},base),med:Object.assign({},base),must:Object.assign({},base)};
+}
 function printSpendInvoice(spid){
   var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
-  var sp=(c.spends||[]).find(function(x){return x.id===spid});if(!sp||!sp.inv)return;
+  var sp=(c.spends||[]).find(function(x){return x.id===spid});if(!sp)return;
+  if(!sp.inv)sp.inv=synthInvForSpend(c,sp);
   toast('⏳ جاري تجهيز الفاتورة...');
   var imgs=sp.imgs||[];
   var urls=new Array(imgs.length).fill(null),pending=0;
