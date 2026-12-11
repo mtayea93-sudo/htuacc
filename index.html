@@ -165,7 +165,7 @@ tbody tr:last-child td{border-bottom:none}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 'use strict';
-var V='hta-2026-12-10d';
+var V='hta-2026-12-10e';
 window.APP_VERSION=V;
 var LS={cases:'hta_cases',settings:'hta_settings',mt_cases:'hta_mt_cases',mt_settings:'hta_mt_settings',sess:'hta_sess',vid:'hta_vid'};
 var FB={ready:false,connected:false,authed:false};
@@ -427,14 +427,16 @@ function viewCase(){
   }
   var spends=(c.spends||[]).slice().sort(function(a,b){return(b.date||'').localeCompare(a.date||'')}).map(function(sp){
     var ic,am;
-    if(sp.kind==='bags'){ic='🧪';am='−'+num(sp.qty)+' كيس'}
+    if(sp.inv){ic='🧾';am=sp.amount?'−'+num(sp.amount)+' ج.م':''}
+    else if(sp.kind==='bags'){ic='🧪';am='−'+num(sp.qty)+' كيس'}
     else if(sp.kind==='maghsol'){ic='🩸';am=sp.amount?'−'+num(sp.amount)+' ج.م':'−'+num(sp.qty)+' كيس'}
     else if(sp.kind==='filter'){ic='🧫';am=sp.amount?'−'+num(sp.amount)+' ج.م':'−'+num(sp.qty)+' كيس'}
     else{ic='📝';am=''}
+    var invBtn=sp.inv?'<button class="icon-btn" style="width:32px;height:32px;font-size:.85rem" onclick="printSpendInvoice(\''+sp.id+'\')" title="طباعة الفاتورة بالإثباتات">🧾</button>':'';
     return '<div class="spend-row"><div class="ic" style="background:rgba(20,200,178,.1)">'+ic+'</div>'+
     '<div class="dt"><b>'+esc(sp.label||(sp.kind==='bags'?'صرف أكياس':sp.kind==='maghsol'?'كيس مغسول':sp.kind==='filter'?'كيس فلتر':'ملاحظة'))+'</b>'+
-    '<span>'+fmtDate(sp.date)+(sp.note?' • '+esc(sp.note):'')+'</span></div>'+
-    '<div class="amt">'+am+'</div>'+
+    '<span>'+fmtDate(sp.date)+(sp.note?' • '+esc(sp.note):'')+(sp.imgs&&sp.imgs.length?' • 📷 '+sp.imgs.length+' إثبات':'')+'</span></div>'+
+    '<div class="amt">'+am+'</div>'+invBtn+
     '<button class="icon-btn" style="width:32px;height:32px;font-size:.85rem" onclick="delSpend(\''+sp.id+'\')" title="حذف">🗑️</button></div>';
   }).join('');
   var form='';
@@ -445,13 +447,7 @@ function viewCase(){
     '<div class="field"><label>ملاحظة (اختياري)</label><input class="inp" id="sp-note" placeholder="مثال: جلسة الغسيل"></div>'+
     '<button class="btn btn-p btn-block" onclick="addSpend()">➕ تسجيل الصرف وخصمه من الجواب</button>';
   }else if(c.type==='nafqa'){
-    form='<div class="row2"><div class="field"><label>التاريخ</label><input class="inp" type="date" id="sp-date" value="'+todayStr()+'"></div>'+
-    '<div class="field"><label>نوع الكيس</label><select class="inp" id="sp-kind" onchange="updNafqaKind()"><option value="maghsol">مغسول — '+num(settings.maghsolPrice)+' ج.م</option><option value="filter">فلتر — '+num(settings.filterPrice)+' ج.م</option></select></div></div>'+
-    '<div class="row2"><div class="field"><label>الكمية</label><input class="inp" type="number" min="1" id="sp-qty" value="1" oninput="updNafqaPreview()"></div>'+
-    '<div class="field"><label>سعر الكيس (ج.م) — تقدر تغيره</label><input class="inp" type="number" min="0" id="sp-price" value="'+settings.maghsolPrice+'" oninput="updNafqaPreview()"></div></div>'+
-    '<div class="field"><label>الإجمالي (يتحسب لوحده)</label><input class="inp" id="sp-amt" readonly style="opacity:.85"></div>'+
-    '<div class="field"><label>ملاحظة (اختياري)</label><input class="inp" id="sp-note" placeholder="مثال: جلسة ١٢"></div>'+
-    '<button class="btn btn-p btn-block" onclick="addSpend()">➕ تسجيل الصرف وخصمه من القرار</button>';
+    form='';
   }else{
     form='<div class="row2"><div class="field"><label>التاريخ</label><input class="inp" type="date" id="sp-date" value="'+todayStr()+'"></div>'+
     '<div class="field"><label>البيان</label><input class="inp" id="sp-note" placeholder="مثال: متابعة / جلسة"></div></div>'+
@@ -473,29 +469,19 @@ function viewCase(){
     (c.type==='iqtisadi'?'<div class="meta-item"><div class="k">المبلغ</div><div class="v num">'+num(c.amount||0)+' ج.م</div></div><div class="meta-item"><div class="k">رقم الإيصال</div><div class="v num">'+esc(c.receipt||'—')+'</div></div>':''))+
   '<div class="meta-item"><div class="k">الفئة</div><div class="v">'+(c.group==='child'?'👶 طفل':'🧑 كبير')+'</div></div></div>'+hero+'</div>'+
   spendSuggestions(c)+
-  '<div class="card"><h3>💸 تسجيل صرف جديد</h3>'+form+'</div>'+
+  (c.type==='nafqa'?nafqaSpendCardHtml(c):'<div class="card"><h3>💸 تسجيل صرف جديد</h3>'+form+'</div>')+
   '<div class="card"><h3>📜 سجل الصرف ('+((c.spends||[]).length)+')</h3>'+
-  (spends||'<div class="empty"><div class="eic">📭</div>لسه مفيش صرف مسجل</div>')+'</div>'+
-  '<div class="card"><h3>🧾 فاتورة الحالة ('+((c.invoices||[]).length)+')</h3>'+
+  (spends||'<div class="empty"><div class="eic">📭</div>لسه مفيش صرف مسجل</div>')+
+  (c.type==='nafqa'?'<button class="btn btn-g btn-block" onclick="printCaseMonth()" style="margin-top:10px">📅 طباعة إحصائية الشهر للحالة</button>':'')+'</div>'+
+  (c.type!=='nafqa'?'<div class="card"><h3>🧾 فاتورة الحالة ('+((c.invoices||[]).length)+')</h3>'+
   '<button class="btn btn-a btn-block" onclick="openInvoiceModal()">🧾 تسجيل فاتورة جديدة</button>'+
   invoicesListHtml(c)+
-  '<button class="btn btn-g btn-block" onclick="printCaseMonth()" style="margin-top:10px">📅 طباعة إحصائية الشهر للحالة</button></div>'+
+  '<button class="btn btn-g btn-block" onclick="printCaseMonth()" style="margin-top:10px">📅 طباعة إحصائية الشهر للحالة</button></div>':'')+
   (c.type==='iqtisadi'?paymentsCardHtml(c):'')+
   docsCardHtml(c)+
   '<div class="bottomnav">'+
   '<button class="'+(CUR.view==='home'?'on':'')+'" onclick="go(\'home\')"><span class="ic">🏠</span>الرئيسية</button>'+
   '<button class="'+(CUR.view==='settings'?'on':'')+'" onclick="go(\'settings\')"><span class="ic">⚙️</span>الإعدادات</button></div>';
-}
-function updNafqaKind(){
-  var k=$('#sp-kind').value;
-  $('#sp-price').value=k==='filter'?settings.filterPrice:settings.maghsolPrice;
-  updNafqaPreview();
-}
-function updNafqaPreview(){
-  var k=$('#sp-kind').value,q=Number($('#sp-qty').value)||0;
-  var base=k==='filter'?settings.filterPrice:settings.maghsolPrice;
-  var p=Number($('#sp-price').value)||0;if(p<1)p=base;
-  var el=$('#sp-amt');if(el)el.value=num(q*p)+' ج.م';
 }
 function addSpend(){
   var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
@@ -527,8 +513,12 @@ function addSpend(){
 function delSpend(spid){
   var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
   if(!confirm('تحذف العملية دي من السجل؟'))return;
+  var sp=(c.spends||[]).find(function(x){return x.id===spid});
   c.spends=(c.spends||[]).filter(function(x){return x.id!==spid});
   c.updatedAt=Date.now();touch();render();toast('اتحذفت');
+  if(sp&&sp.imgs&&FB.authed&&window.firebase&&firebase.storage){
+    sp.imgs.forEach(function(im){if(im.path)firebase.storage().ref(im.path).delete().catch(function(){})});
+  }
 }
 var PRINT_CSS='body{font-family:Cairo,Tahoma,Arial,sans-serif;direction:rtl;color:#111;padding:24px;background:#fff}'+
 'h1{font-size:18px;margin:0 0 2px}h2{font-size:14px;margin:18px 0 6px}'+
@@ -560,7 +550,8 @@ function printCase(){
   else summary='عدد العمليات المسجلة: <b>'+(c.spends||[]).length+'</b>';
   var rows=(c.spends||[]).slice().sort(function(a,b){return(a.date||'').localeCompare(b.date||'')}).map(function(sp,i){
     var det,val;
-    if(sp.kind==='maghsol'){det='كيس مغسول × '+num(sp.qty)+(sp.price?' ('+num(sp.price)+' ج.م للكيس)':'');val=sp.amount?num(sp.amount)+' ج.م':num(sp.qty)+' كيس'}
+    if(sp.inv){det='🧾 فاتورة صرف'+(sp.qty?' — '+num(sp.qty)+' كيس':'');val=num(sp.amount||0)+' ج.م'}
+    else if(sp.kind==='maghsol'){det='كيس مغسول × '+num(sp.qty)+(sp.price?' ('+num(sp.price)+' ج.م للكيس)':'');val=sp.amount?num(sp.amount)+' ج.م':num(sp.qty)+' كيس'}
     else if(sp.kind==='filter'){det='كيس فلتر × '+num(sp.qty)+(sp.price?' ('+num(sp.price)+' ج.م للكيس)':'');val=sp.amount?num(sp.amount)+' ج.م':num(sp.qty)+' كيس'}
     else if(sp.kind==='bags'){det='أكياس × '+num(sp.qty);val=num(sp.qty)+' كيس'}
     else{det=esc(sp.label||'ملاحظة');val='—'}
@@ -908,7 +899,7 @@ function printCaseMonth(){
   );
 }
 
-/* ================= صفحة الفواتير — 4 نماذج مستقلة للطباعة ================= */
+/* ================= الفواتير — نماذج مشتركة (صفحة مستقلة + تسجيل صرف النفقة) ================= */
 var INV_ORDER=['hashw','lab','med','must'];
 var INV_FORMS={
   hashw:{t:'فاتورة حشايا مريض داخلي',kind:'services',rows:4,dept:'الوحدة العلاجية لأمراض الدم',services:['كيماوى الدم','المستلزمات','الأدوية','التحليل'],signs:['محرر شئون القسم','مدير مالي وإداري','يعتمد'],decl:''},
@@ -916,93 +907,169 @@ var INV_FORMS={
   med:{t:'فاتورة الأدوية لمريض',kind:'items',rows:22,decl:'ثا المعرفة: .............. يقسم: .............. بأن المريض: ................................................................ مادى العلاج الموضح بمافيه والمتصرف من المستشفى كما هو مبين بكشف الحساب وهذا إقرار منا.',signs:['وحدة القسم','المحصل','مدير مالي إداري','مدير المستشفى']},
   must:{t:'فاتورة المستلزمات لمريض',kind:'items',rows:20,decl:'استخدام المستلزمات الواردة بكشف الحساب لأن أسعار المستلزمات بالمسجلة في كشف الحساب طبقًا للقائمة الأسعار المسلمة إلينا من مسئول المستلزمات بالمستشفى.',signs:['محررة القسم','المحصل','مدير مالي إداري','مدير المستشفى'],date:true}
 };
+var INV_IMG_SLOTS=[['salt','نموذج طلب الملح'],['req','نموذج طلب الدم'],['blood','صورة الدم'],['must','صورة المستلزمات المستخدمة']];
+window._invImgs=window._invImgs||{};
 function syncInvHead(f,val){['lab','med','must'].forEach(function(c){var e=$('#inv-'+c+'-'+f);if(e&&e.value!==val)e.value=val})}
-function viewInvForms(){
-  function headFields(code){
-    return '<div class="row2"><div class="field"><label>المريض</label><input class="inp" id="inv-'+code+'-patient" oninput="syncInvHead(\'patient\',this.value)"></div>'+
-    '<div class="field"><label>اسم القسيم</label><input class="inp" id="inv-'+code+'-qism" oninput="syncInvHead(\'qism\',this.value)"></div></div>'+
-    '<div class="row2"><div class="field"><label>رقم القومي</label><input class="inp" id="inv-'+code+'-nid" oninput="syncInvHead(\'nid\',this.value)"></div>'+
-    '<div class="field"><label>الإجراء الطبي</label><input class="inp" id="inv-'+code+'-proc" value="غسيل كلوي" oninput="syncInvHead(\'proc\',this.value)"></div></div>'+
-    '<div class="field"><label>الوعاء المالي</label><input class="inp" id="inv-'+code+'-waea" oninput="syncInvHead(\'waea\',this.value)"></div>';
+/* --- بناة النماذج (vals = قيم مسبقة مثل اسم المريض) --- */
+function invHeadFieldsHtml(code,vals){
+  vals=vals||{};
+  return '<div class="row2"><div class="field"><label>المريض</label><input class="inp" id="inv-'+code+'-patient" value="'+esc(vals.patient||'')+'" oninput="syncInvHead(\'patient\',this.value)"></div>'+
+  '<div class="field"><label>اسم القسيم</label><input class="inp" id="inv-'+code+'-qism" value="'+esc(vals.qism||'')+'" oninput="syncInvHead(\'qism\',this.value)"></div></div>'+
+  '<div class="row2"><div class="field"><label>رقم القومي</label><input class="inp" id="inv-'+code+'-nid" value="'+esc(vals.nid||'')+'" oninput="syncInvHead(\'nid\',this.value)"></div>'+
+  '<div class="field"><label>الإجراء الطبي</label><input class="inp" id="inv-'+code+'-proc" value="'+esc(vals.proc||'غسيل كلوي')+'" oninput="syncInvHead(\'proc\',this.value)"></div></div>'+
+  '<div class="field"><label>الوعاء المالي</label><input class="inp" id="inv-'+code+'-waea" value="'+esc(vals.waea||'')+'" oninput="syncInvHead(\'waea\',this.value)"></div>';
+}
+function invItemFormHtml(code,vals,printBtn){
+  var f=INV_FORMS[code];var trs='';
+  for(var i=1;i<=f.rows;i++){
+    trs+='<tr><td class="num" style="width:26px">'+i+'</td>'+
+    '<td><input class="inp" id="inv-'+code+'-n'+i+'" placeholder="اسم الصنف"></td>'+
+    '<td style="width:54px"><input class="inp" id="inv-'+code+'-u'+i+'" placeholder="وحدة"></td>'+
+    '<td style="width:54px"><input class="inp num" id="inv-'+code+'-q'+i+'" placeholder="عدد" oninput="invRow(\''+code+'\','+i+')"></td>'+
+    '<td style="width:70px"><input class="inp num" id="inv-'+code+'-p'+i+'" placeholder="سعر" oninput="invRow(\''+code+'\','+i+')"></td>'+
+    '<td class="num" style="width:70px" id="inv-'+code+'-t'+i+'"></td></tr>';
   }
-  function itemCard(code){
-    var f=INV_FORMS[code];var trs='';
-    for(var i=1;i<=f.rows;i++){
-      trs+='<tr><td class="num" style="width:26px">'+i+'</td>'+
-      '<td><input class="inp" id="inv-'+code+'-n'+i+'" placeholder="اسم الصنف"></td>'+
-      '<td style="width:54px"><input class="inp" id="inv-'+code+'-u'+i+'" placeholder="وحدة"></td>'+
-      '<td style="width:54px"><input class="inp num" id="inv-'+code+'-q'+i+'" placeholder="عدد" oninput="invRow(\''+code+'\','+i+')"></td>'+
-      '<td style="width:70px"><input class="inp num" id="inv-'+code+'-p'+i+'" placeholder="سعر" oninput="invRow(\''+code+'\','+i+')"></td>'+
-      '<td class="num" style="width:70px" id="inv-'+code+'-t'+i+'"></td></tr>';
-    }
-    return '<div class="card"><h3>🧾 '+f.t+' <span class="mut" style="font-size:.68rem;font-weight:400">('+f.rows+' صنف)</span></h3>'+headFields(code)+
-    '<div class="tbl-wrap" style="margin-top:8px"><table class="tbl"><thead><tr><th>م</th><th>اسم الصنف</th><th>الوحدة</th><th>العدد</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>'+trs+'</tbody></table></div>'+
-    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b>الإجمالي: <span class="num" id="inv-'+code+'-grand" style="color:var(--accent)">0 ج.م</span></b>'+
-    '<button class="btn btn-p btn-sm" onclick="printInvForm(\''+code+'\')">🖨️ طباعة الورقة دي</button></div></div>';
-  }
-  var hs=INV_FORMS.hashw;
+  return '<div class="card"><h3>🧾 '+f.t+' <span class="mut" style="font-size:.68rem;font-weight:400">('+f.rows+' صنف)</span></h3>'+invHeadFieldsHtml(code,vals)+
+  '<div class="tbl-wrap" style="margin-top:8px"><table class="tbl"><thead><tr><th>م</th><th>اسم الصنف</th><th>الوحدة</th><th>العدد</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>'+trs+'</tbody></table></div>'+
+  '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b>الإجمالي: <span class="num" id="inv-'+code+'-grand" style="color:var(--accent)">0 ج.م</span></b>'+
+  (printBtn?'<button class="btn btn-p btn-sm" onclick="printInvForm(\''+code+'\')">🖨️ طباعة الورقة دي</button>':'')+'</div></div>';
+}
+function invHashwFormHtml(vals,printBtn){
+  var hs=INV_FORMS.hashw;vals=vals||{};
   var hrows=hs.services.map(function(s,i){var n=i+1;
     return '<tr><td><input class="inp" id="inv-hashw-n'+n+'" value="'+s+'"></td>'+
     '<td style="width:84px"><input class="inp num" id="inv-hashw-p'+n+'" placeholder="سعر" oninput="invRow(\'hashw\','+n+')"></td>'+
     '<td style="width:64px"><input class="inp num" id="inv-hashw-q'+n+'" placeholder="عدد" oninput="invRow(\'hashw\','+n+')"></td>'+
     '<td class="num" style="width:70px" id="inv-hashw-t'+n+'"></td></tr>';
   }).join('');
-  var hashwCard='<div class="card"><h3>🧾 '+hs.t+'</h3>'+
-  '<div class="row2"><div class="field"><label>اسم المريض</label><input class="inp" id="inv-hashw-patient"></div>'+
-  '<div class="field"><label>القسم</label><input class="inp" id="inv-hashw-dept" value="'+hs.dept+'"></div></div>'+
-  '<div class="row2"><div class="field"><label>الطبيب المعالج</label><input class="inp" id="inv-hashw-doc"></div>'+
-  '<div class="field"><label>التشخيص</label><input class="inp" id="inv-hashw-diag"></div></div>'+
-  '<div class="row2"><div class="field"><label>تاريخ الدخول</label><input class="inp" type="date" id="inv-hashw-din"></div>'+
-  '<div class="field"><label>تاريخ الخروج</label><input class="inp" type="date" id="inv-hashw-dout"></div></div>'+
-  '<div class="field"><label>رقم تذكرة الدخول</label><input class="inp" id="inv-hashw-tkt"></div>'+
+  return '<div class="card"><h3>🧾 '+hs.t+'</h3>'+
+  '<div class="row2"><div class="field"><label>اسم المريض</label><input class="inp" id="inv-hashw-patient" value="'+esc(vals.patient||'')+'"></div>'+
+  '<div class="field"><label>القسم</label><input class="inp" id="inv-hashw-dept" value="'+esc(vals.dept||hs.dept)+'"></div></div>'+
+  '<div class="row2"><div class="field"><label>الطبيب المعالج</label><input class="inp" id="inv-hashw-doc" value="'+esc(vals.doc||'')+'"></div>'+
+  '<div class="field"><label>التشخيص</label><input class="inp" id="inv-hashw-diag" value="'+esc(vals.diag||'')+'"></div></div>'+
+  '<div class="row2"><div class="field"><label>تاريخ الدخول</label><input class="inp" type="date" id="inv-hashw-din" value="'+esc(vals.din||'')+'"></div>'+
+  '<div class="field"><label>تاريخ الخروج</label><input class="inp" type="date" id="inv-hashw-dout" value="'+esc(vals.dout||'')+'"></div></div>'+
+  '<div class="field"><label>رقم تذكرة الدخول</label><input class="inp" id="inv-hashw-tkt" value="'+esc(vals.tkt||'')+'"></div>'+
   '<div class="tbl-wrap" style="margin-top:8px"><table class="tbl"><thead><tr><th>الخدمة المقدمة</th><th>سعر الخدمة</th><th>العدد</th><th>الإجمالي</th></tr></thead><tbody>'+hrows+'</tbody></table></div>'+
   '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><b>الإجمالي: <span class="num" id="inv-hashw-grand" style="color:var(--accent)">0 ج.م</span></b>'+
-  '<button class="btn btn-p btn-sm" onclick="printInvForm(\'hashw\')">🖨️ طباعة الورقة دي</button></div></div>';
-  return '<div class="topbar"><button class="icon-btn" onclick="go(\'home\')">➡</button>'+
-  '<div class="t"><b>📋 الفواتير</b><span>4 نماذج — نفقة وتكافل</span></div></div>'+
-  '<div class="card" style="border:1.5px solid var(--accent)"><h3>🖨️ طباعة</h3>'+
-  '<p class="hint" style="margin-bottom:10px">عبّي اللي انت عايزه وسيب الباقي فاضي — كل فاتورة ليها زرار طباعتها لوحدها، أو اطبع الأربع ورق ورا بعض من هنا.</p>'+
-  '<button class="btn btn-a btn-block" onclick="printAllInvoices()">🖨️ اطبع الكل (4 ورق)</button></div>'+
-  hashwCard+itemCard('lab')+itemCard('med')+itemCard('must')+
-  '<div class="bottomnav">'+
-  '<button onclick="go(\'home\')"><span class="ic">🏠</span>الرئيسية</button>'+
-  '<button onclick="go(\'settings\')"><span class="ic">⚙️</span>الإعدادات</button></div>';
+  (printBtn?'<button class="btn btn-p btn-sm" onclick="printInvForm(\'hashw\')">🖨️ طباعة الورقة دي</button>':'')+'</div></div>';
 }
+function invFormsHtml(vals,printBtn){
+  return invHashwFormHtml(vals?{patient:vals.patient,dept:vals.dept,doc:vals.doc,diag:vals.diag,din:vals.din,dout:vals.dout,tkt:vals.tkt}:null,printBtn)+invItemFormHtml('lab',vals,printBtn)+invItemFormHtml('med',vals,printBtn)+invItemFormHtml('must',vals,printBtn);
+}
+/* --- صور الإثباتات --- */
+function invImgsCardHtml(){
+  return '<div class="card"><h3>📷 صور الإثباتات</h3>'+
+  '<p class="hint" style="margin-bottom:8px">بتتطبع مع الفاتورة — ورقة لكل صورة: نموذج طلب الملح، نموذج طلب الدم، صورة الدم، صورة المستلزمات المستخدمة.</p>'+
+  INV_IMG_SLOTS.map(function(s){
+    var im=window._invImgs[s[0]];
+    return '<div class="spend-row"><div class="ic" style="background:rgba(20,200,178,.1)">📷</div>'+
+    '<div class="dt"><b>'+s[1]+'</b><span id="invimg-txt-'+s[0]+'">'+(im?'✅ اتحفظت — هتتطبع مع الفاتورة':'لسه مرفوعش')+'</span></div>'+
+    '<div style="display:flex;gap:6px">'+(im?'<button class="btn btn-d btn-sm" onclick="delInvImg(\''+s[0]+'\')">🗑️</button>':'')+
+    '<label class="btn btn-g btn-sm" style="cursor:pointer">رفع صورة<input type="file" accept="image/*" hidden onchange="handleInvImg(this,\''+s[0]+'\',\''+s[1]+'\')"></label></div></div>';
+  }).join('')+'</div>';
+}
+function handleInvImg(inp,key,label){
+  var f=inp.files[0];inp.value='';if(!f)return;
+  toast('⏳ جاري تجهيز الصورة...');
+  var r=new FileReader();
+  r.onload=function(){
+    var img=new Image();
+    img.onload=function(){
+      var max=1400,sc=Math.min(1,max/Math.max(img.width,img.height));
+      var cv=document.createElement('canvas');
+      cv.width=Math.round(img.width*sc);cv.height=Math.round(img.height*sc);
+      cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+      window._invImgs[key]={key:key,label:label,data:cv.toDataURL('image/jpeg',0.75),at:Date.now(),local:true};
+      var t=$('#invimg-txt-'+key);if(t)t.textContent='✅ اتحفظت — هتتطبع مع الفاتورة';
+      toast('اتحفظت الصورة ✅');
+    };
+    img.src=r.result;
+  };
+  r.readAsDataURL(f);
+}
+function delInvImg(key){
+  delete window._invImgs[key];
+  var t=$('#invimg-txt-'+key);if(t)t.textContent='لسه مرفوعش';
+  toast('اتمسحت الصورة');
+}
+function invImgsData(){
+  var out=[];INV_IMG_SLOTS.forEach(function(s){var im=window._invImgs[s[0]];if(im)out.push(im)});return out;
+}
+/* --- جمع بيانات النماذج من الشاشة --- */
+function collectInvData(code){
+  var f=INV_FORMS[code],d={},i;
+  function v(id){var e=document.getElementById(id);return e?(e.value||'').trim():''}
+  if(f.kind==='services'){
+    d.dept=v('inv-hashw-dept');d.patient=v('inv-hashw-patient');d.doc=v('inv-hashw-doc');d.diag=v('inv-hashw-diag');
+    d.din=v('inv-hashw-din');d.dout=v('inv-hashw-dout');d.tkt=v('inv-hashw-tkt');d.services=[];
+    for(i=1;i<=f.services.length;i++){
+      var n=v('inv-hashw-n'+i),p=Number(v('inv-hashw-p'+i))||0,q=Number(v('inv-hashw-q'+i))||0;
+      if(p||q)d.services.push({i:i,n:n,p:p,q:q});
+    }
+  }else{
+    d.waea=v('inv-'+code+'-waea');d.patient=v('inv-'+code+'-patient');d.qism=v('inv-'+code+'-qism');
+    d.nid=v('inv-'+code+'-nid');d.proc=v('inv-'+code+'-proc');d.rows=[];
+    for(i=1;i<=f.rows;i++){
+      var n2=v('inv-'+code+'-n'+i),u=v('inv-'+code+'-u'+i),q2=Number(v('inv-'+code+'-q'+i))||0,p2=Number(v('inv-'+code+'-p'+i))||0;
+      if(n2||u||q2||p2)d.rows.push({i:i,n:n2,u:u,q:q2,p:p2});
+    }
+  }
+  return d;
+}
+function invGrand(code){
+  var f=INV_FORMS[code],tot=0;
+  for(var j=1;j<=f.rows;j++){
+    var q=Number($('#inv-'+code+'-q'+j).value)||0,p=Number($('#inv-'+code+'-p'+j).value)||0;
+    if(q&&p)tot+=q*p;
+  }
+  return tot;
+}
+function invAllTotal(){var t=0;INV_ORDER.forEach(function(c){t+=invGrand(c)});return t}
+function updAllTotal(){
+  var e=$('#inv-alltotal');if(e)e.value=num(invAllTotal())+' ج.م';
+}
+/* --- الحساب الحي --- */
 function invRow(code,i){
   var q=Number($('#inv-'+code+'-q'+i).value)||0,p=Number($('#inv-'+code+'-p'+i).value)||0;
   var t=$('#inv-'+code+'-t'+i);if(t)t.textContent=q&&p?num(q*p):'';
   var f=INV_FORMS[code],tot=0;
   for(var j=1;j<=f.rows;j++){var q2=Number($('#inv-'+code+'-q'+j).value)||0,p2=Number($('#inv-'+code+'-p'+j).value)||0;if(q2&&p2)tot+=q2*p2}
   var g=$('#inv-'+code+'-grand');if(g)g.textContent=num(tot)+' ج.م';
+  if(code==='hashw'){var sq=$('#sp-qty');if(sq)sq.value=Number($('#inv-hashw-q1').value)||0}
+  updAllTotal();
 }
-function invFormHtml(code){
+/* --- بناء ورقة الطباعة من بيانات (شاشة أو مسجلة) --- */
+function invFormHtml(code,data){
   var f=INV_FORMS[code];
-  function v(id){var e=document.getElementById(id);return e?(e.value||'').trim():''}
-  var head='',rows='',tot=0,i,n,u,q,p,t;
+  data=data||collectInvData(code);
+  var head='',rows='',tot=0,i,t,q,p,n,u;
   if(f.kind==='services'){
     head='<p class="sub" style="text-align:center;font-weight:700;margin-bottom:2px">مديرية الشئون الصحية بالدقهلية — مستشفى دكرنس العام</p>'+
     '<h1 style="text-align:center">'+f.t+'</h1>'+
-    '<p class="sub" style="text-align:center">قسم ( '+esc(v('inv-hashw-dept')||f.dept)+' )</p>'+
+    '<p class="sub" style="text-align:center">قسم ( '+esc(data.dept||f.dept)+' )</p>'+
     '<div class="box">'+
-    '<p class="meta">اسم المريض: <b>'+esc(v('inv-hashw-patient'))+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; تاريخ الدخول: <b>'+esc(v('inv-hashw-din'))+'</b></p>'+
-    '<p class="meta">الطبيب المعالج: <b>'+esc(v('inv-hashw-doc'))+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; تاريخ الخروج: <b>'+esc(v('inv-hashw-dout'))+'</b></p>'+
-    '<p class="meta">التشخيص: <b>'+esc(v('inv-hashw-diag'))+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; رقم تذكرة الدخول: <b>'+esc(v('inv-hashw-tkt'))+'</b></p></div>';
+    '<p class="meta">اسم المريض: <b>'+esc(data.patient||'')+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; تاريخ الدخول: <b>'+esc(data.din||'')+'</b></p>'+
+    '<p class="meta">الطبيب المعالج: <b>'+esc(data.doc||'')+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; تاريخ الخروج: <b>'+esc(data.dout||'')+'</b></p>'+
+    '<p class="meta">التشخيص: <b>'+esc(data.diag||'')+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; رقم تذكرة الدخول: <b>'+esc(data.tkt||'')+'</b></p></div>';
+    var smap={};(data.services||[]).forEach(function(x){smap[x.i]=x});
     rows='<table><thead><tr><th>الخدمة المقدمة</th><th>سعر الخدمة</th><th>العدد</th><th>الإجمالي</th></tr></thead><tbody>';
     for(i=1;i<=f.services.length;i++){
-      n=esc(v('inv-hashw-n'+i));q=Number(v('inv-hashw-q'+i))||0;p=Number(v('inv-hashw-p'+i))||0;
+      var sv=smap[i];n=sv?esc(sv.n||f.services[i-1]):esc(f.services[i-1]);p=sv?(Number(sv.p)||0):0;q=sv?(Number(sv.q)||0):0;
       t=q&&p?q*p:0;tot+=t;
       rows+='<tr><td>'+n+'</td><td>'+(p?num(p):'')+'</td><td>'+(q||'')+'</td><td>'+(t?num(t):'')+'</td></tr>';
     }
     rows+='<tr><td style="font-weight:700">الإجمالي</td><td></td><td></td><td style="font-weight:700">'+num(tot)+' ج.م</td></tr></tbody></table>';
   }else{
     head='<h1 style="text-align:center">'+f.t+'</h1>'+
-    '<p class="sub" style="text-align:center">الوعاء المالي ( '+esc(v('inv-'+code+'-waea'))+' )</p>'+
+    '<p class="sub" style="text-align:center">الوعاء المالي ( '+esc(data.waea||'')+' )</p>'+
     '<div class="box">'+
-    '<p class="meta">المريض: <b>'+esc(v('inv-'+code+'-patient'))+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; اسم القسيم: <b>'+esc(v('inv-'+code+'-qism'))+'</b></p>'+
-    '<p class="meta">رقم القومي: <b>'+esc(v('inv-'+code+'-nid'))+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; الإجراء الطبي: <b>'+esc(v('inv-'+code+'-proc'))+'</b></p></div>';
+    '<p class="meta">المريض: <b>'+esc(data.patient||'')+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; اسم القسيم: <b>'+esc(data.qism||'')+'</b></p>'+
+    '<p class="meta">رقم القومي: <b>'+esc(data.nid||'')+'</b> &nbsp;&nbsp;|&nbsp;&nbsp; الإجراء الطبي: <b>'+esc(data.proc||'')+'</b></p></div>';
+    var map={};(data.rows||[]).forEach(function(x){map[x.i]=x});
     rows='<table><thead><tr><th>م</th><th>اسم الصنف</th><th>الوحدة</th><th>العدد</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>';
     for(i=1;i<=f.rows;i++){
-      n=esc(v('inv-'+code+'-n'+i));u=esc(v('inv-'+code+'-u'+i));q=Number(v('inv-'+code+'-q'+i))||0;p=Number(v('inv-'+code+'-p'+i))||0;
+      var rv=map[i];n=rv?esc(rv.n||''):'';u=rv?esc(rv.u||''):'';q=rv?(Number(rv.q)||0):0;p=rv?(Number(rv.p)||0):0;
       t=q&&p?q*p:0;tot+=t;
       rows+='<tr><td>'+i+'</td><td>'+n+'</td><td>'+u+'</td><td>'+(q||'')+'</td><td>'+(p?num(p):'')+'</td><td>'+(t?num(t):'')+'</td></tr>';
     }
@@ -1015,7 +1082,100 @@ function invFormHtml(code){
   return '<div class="sheet">'+head+rows+tail+'</div>';
 }
 function printInvForm(code){printOpen(invFormHtml(code))}
-function printAllInvoices(){printOpen(INV_ORDER.map(function(c){return invFormHtml(c)}).join('<div style="page-break-after:always"></div>'))}
+function printAllInvoices(){
+  var html=INV_ORDER.map(function(c){return invFormHtml(c)}).join('');
+  invImgsData().forEach(function(im){
+    html+='<div class="sheet"><h2>📷 إثبات: '+esc(im.label)+'</h2>'+(im.data?'<img src="'+im.data+'" style="max-width:100%;border:1px solid #333">':'')+'</div>';
+  });
+  printOpen(html);
+}
+/* --- صفحة الفواتير المستقلة --- */
+function viewInvForms(){
+  return '<div class="topbar"><button class="icon-btn" onclick="go(\'home\')">➡</button>'+
+  '<div class="t"><b>📋 الفواتير</b><span>4 نماذج — نفقة وتكافل</span></div></div>'+
+  '<div class="card" style="border:1.5px solid var(--accent)"><h3>🖨️ طباعة</h3>'+
+  '<p class="hint" style="margin-bottom:10px">عبّي اللي انت عايزه وسيب الباقي فاضي — كل فاتورة ليها زرار طباعتها لوحدها، أو اطبع الأربع ورق + صور الإثباتات ورا بعض من هنا.</p>'+
+  '<button class="btn btn-a btn-block" onclick="printAllInvoices()">🖨️ اطبع الكل (الفواتير + الإثباتات)</button></div>'+
+  invFormsHtml(null,true)+
+  invImgsCardHtml()+
+  '<div class="bottomnav">'+
+  '<button onclick="go(\'home\')"><span class="ic">🏠</span>الرئيسية</button>'+
+  '<button onclick="go(\'settings\')"><span class="ic">⚙️</span>الإعدادات</button></div>';
+}
+/* ================= فاتورة الصرف الموحدة لحالة النفقة ================= */
+function nafqaSpendCardHtml(c){
+  return '<div class="card" style="border:1.5px solid var(--accent)"><h3>🧾 فاتورة الصرف — املاها مرة واحدة</h3>'+
+  '<p class="hint" style="margin-bottom:10px">الـ 4 نماذج دي هي فاتورة الصرف نفسها — الإجمالي الكلي هو اللي بيتحخصم من القرار، واسم المريض معبأ مسبقًا، وتقدر تطبع الفاتورة بعدين من سجل الصرف.</p>'+
+  '<div class="row2"><div class="field"><label>التاريخ</label><input class="inp" type="date" id="sp-date" value="'+todayStr()+'"></div>'+
+  '<div class="field"><label>نوع الكيس (للإحصائية الشهرية)</label><select class="inp" id="sp-kind"><option value="maghsol">مغسول</option><option value="filter">فلتر</option></select></div></div>'+
+  '<div class="row2"><div class="field"><label>عدد الأكياس — بيتحسب من «كيماوى الدم»</label><input class="inp" id="sp-qty" readonly style="opacity:.85"></div>'+
+  '<div class="field"><label>الإجمالي الكلي للفاتورة (بيتحخصم)</label><input class="inp" id="inv-alltotal" readonly style="opacity:.85;color:var(--accent);font-weight:700"></div></div></div>'+
+  invFormsHtml({patient:c.name},false)+
+  invImgsCardHtml()+
+  '<button class="btn btn-p btn-block" style="margin-top:2px" onclick="saveNafqaInvoiceSpend()">💾 حفظ الفاتورة وتسجيل الصرف وخصم إجماليها من القرار</button>';
+}
+function saveNafqaInvoiceSpend(){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  var d=($('#sp-date').value)||todayStr();
+  var ex=nafqaEnd(c.startDate);
+  if(ex&&d>ex)return toast('مينفعش — القرار خلص بتاريخ '+fmtDate(ex),'err');
+  var total=invAllTotal();
+  if(total<1)return toast('املأ الفاتورة الأول — الإجمالي لازم يكون أكبر من صفر','err');
+  var s2=caseStats(c);
+  if(total>s2.remaining)return toast('مينفعش — المتبقي '+num(Math.max(0,s2.remaining))+' ج.م بس','err');
+  var kind=$('#sp-kind').value==='filter'?'filter':'maghsol';
+  var qty=Number($('#inv-hashw-q1').value)||0;
+  var inv={};INV_ORDER.forEach(function(code){inv[code]=collectInvData(code)});
+  var sp={id:uid(),date:d,kind:kind,qty:qty,amount:total,price:qty?Math.round(total/qty):total,
+    label:'فاتورة صرف'+(qty?' — '+num(qty)+' كيس':''),
+    note:'',at:Date.now(),inv:inv,imgs:invImgsData()};
+  c.spends=c.spends||[];c.spends.push(sp);c.updatedAt=Date.now();
+  window._invImgs={};
+  touch();render();
+  toast('اتسجلت الفاتورة واتخصم '+num(total)+' ج.م ✅');
+  uploadSpendImgs(c.id,sp);
+}
+function uploadSpendImgs(cid,sp){
+  if(!(FB.authed&&window.firebase&&firebase.storage))return;
+  if(!sp.imgs||!sp.imgs.length)return;
+  var c=cases.find(function(x){return x.id===cid});if(!c)return;
+  var live=(c.spends||[]).find(function(x){return x.id===sp.id});if(!live)return;
+  var changed=false;
+  live.imgs.forEach(function(im){
+    if(im.path||!im.data)return;
+    try{
+      firebase.storage().ref('htuacc/'+cid+'/sp-'+sp.id+'-'+im.key+'.jpg').putString(im.data,'data_url').then(function(){
+        im.path='htuacc/'+cid+'/sp-'+sp.id+'-'+im.key+'.jpg';delete im.data;im.local=false;changed=true;
+        c.updatedAt=Date.now();touch();
+      }).catch(function(){});
+    }catch(e){}
+  });
+}
+function printSpendInvoice(spid){
+  var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
+  var sp=(c.spends||[]).find(function(x){return x.id===spid});if(!sp||!sp.inv)return;
+  toast('⏳ جاري تجهيز الفاتورة...');
+  var imgs=sp.imgs||[];
+  var urls=new Array(imgs.length).fill(null),pending=0;
+  imgs.forEach(function(im,i){
+    if(im.data){urls[i]=im.data;return}
+    if(im.path&&FB.authed&&window.firebase&&firebase.storage){
+      pending++;
+      firebase.storage().ref(im.path).getDownloadURL().then(function(u){urls[i]=u;done()}).catch(function(){done()});
+    }
+  });
+  function done(){pending--;if(pending>0)return;build()}
+  function build(){
+    var html='<p class="sub" style="text-align:center;font-weight:700">فاتورة صرف — '+esc(c.name)+' — بتاريخ '+fmtDate(sp.date)+'</p>';
+    INV_ORDER.forEach(function(code){if(sp.inv[code])html+=invFormHtml(code,sp.inv[code])});
+    imgs.forEach(function(im,i){
+      html+='<div class="sheet"><h2>📷 إثبات: '+esc(im.label)+' — '+esc(c.name)+'</h2><p class="sub">'+fmtDate(sp.date)+'</p>'+
+      (urls[i]?'<img src="'+urls[i]+'" style="max-width:100%;border:1px solid #333">':'<p class="meta">الصورة على السحابة — محتاجة نت ومزامنة شغالة.</p>')+'</div>';
+    });
+    printOpen(html);
+  }
+  if(!pending)build();
+}
 function delCase(){
   var c=cases.find(function(x){return x.id===CUR.caseId});if(!c)return;
   if(!confirm('⚠️ هتحذف حالة «'+c.name+'» وكل سجل صرفها نهائيًا. متأكد؟'))return;
